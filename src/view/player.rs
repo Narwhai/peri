@@ -211,7 +211,7 @@ fn volume_slider(s: &App, p: &Palette) -> El {
             }
             Phase::Move => {}
         })
-        .pointer_lock_while_held(|s: &mut App, [_, dy]: [f32; 2], _tx: &mut Tx| {
+        .pointer_lock(|s: &mut App, [_, dy]: [f32; 2], _tx: &mut Tx| {
             let shown = if s.muted { 0.0 } else { s.volume };
             s.set_volume(shown - dy / VOLUME_DRAG);
         })

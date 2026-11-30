@@ -87,7 +87,14 @@ fn dragging_a_column_grip_across_rows_reorders_and_escape_cancels() {
     assert_eq!(rt.state.views.active().columns, [Property::Producer, Property::Artist, Property::Duration]);
     // A drag that Escape cancels keeps the order.
     let (x, y) = drag_held(&mut rt, "column-producer-handle", 64.0);
-    rt.physical_input(rune::PhysicalInput::Key { key: rune::PhysicalKeyCode::Escape, mods: Default::default(), pressed: true, repeat: false });
+    rt.physical_input(rune::PhysicalInput::Key {
+        key: rune::PhysicalKeyCode::Escape,
+        mods: Default::default(),
+        pressed: true,
+        repeat: false,
+        text: None,
+        consumed_mods: Default::default(),
+    });
     rt.pointer_up(x, y);
     settle(&mut rt);
     assert_eq!(rt.state.views.active().columns, [Property::Producer, Property::Artist, Property::Duration]);
