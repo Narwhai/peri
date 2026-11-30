@@ -6,7 +6,7 @@ use std::rc::Rc;
 
 use crate::app::{App, Output, Page};
 use crate::queue::Repeat;
-use crate::view::{VOLUME_DRAG, view};
+use crate::view::view;
 
 fn runtime(dark: bool) -> Runtime<App> {
     let mut app = App::new(Output::Silent, crate::query::store::Store::memory());
@@ -185,26 +185,25 @@ fn shuffle_and_repeat_toggle_from_their_buttons() {
     assert_eq!(rt.state.repeat, Repeat::One);
 }
 
-/// Presses the volume knob at its centre, moves the mouse `dy` points vertically while it holds
-/// the pointer, and lets go where it pressed: the cursor never moved.
-fn turn_volume(rt: &mut Runtime<App>, dy: f32) {
-    let (x, y) = press_volume(rt);
-    rt.pointer_motion(0.0, dy / 2.0);
-    rt.frame(1.0 / 60.0);
-    rt.pointer_motion(0.0, dy / 2.0);
-    rt.frame(1.0 / 60.0);
-    rt.pointer_up(x, y);
-    settle(rt);
-}
-
-/// Presses the volume knob at its centre and returns where.
-fn press_volume(rt: &mut Runtime<App>) -> (f32, f32) {
+/// Presses the volume slider at `fraction` of its width and returns the press point.
+fn press_volume(rt: &mut Runtime<App>, fraction: f32) -> (f32, f32) {
     let r = rect_of_key(rt, "volume");
-    let (x, y) = (r[0] + r[2] / 2.0, r[1] + r[3] / 2.0);
+    let (x, y) = (r[0] + r[2] * fraction, r[1] + r[3] / 2.0);
     rt.pointer_move(x, y);
     rt.pointer_down(x, y);
     rt.frame(1.0 / 60.0);
     (x, y)
+}
+
+/// Presses the volume slider at `from` and drags it to `to` (fractions of its width), then lets go there.
+fn drag_volume(rt: &mut Runtime<App>, from: f32, to: f32) {
+    let (_, y) = press_volume(rt, from);
+    let r = rect_of_key(rt, "volume");
+    let x = r[0] + r[2] * to;
+    rt.pointer_move(x, y);
+    rt.frame(1.0 / 60.0);
+    rt.pointer_up(x, y);
+    settle(rt);
 }
 
 fn rect_of_key(rt: &Runtime<App>, key: &str) -> [f32; 4] {
@@ -212,95 +211,86 @@ fn rect_of_key(rt: &Runtime<App>, key: &str) -> [f32; 4] {
 }
 
 #[test]
-fn dragging_the_volume_knob_up_raises_and_down_lowers_it() {
+fn clicking_the_volume_slider_sets_the_volume_to_the_fraction_pressed() {
     let mut rt = runtime(true);
     rt.update(|s, _| s.set_volume(0.5));
     settle(&mut rt);
-    turn_volume(&mut rt, -30.0);
-    assert!((rt.state.volume - (0.5 + 30.0 / VOLUME_DRAG)).abs() < 0.01, "volume {}", rt.state.volume);
-    turn_volume(&mut rt, 60.0);
-    assert!((rt.state.volume - (0.5 + 30.0 / VOLUME_DRAG - 60.0 / VOLUME_DRAG)).abs() < 0.01, "volume {}", rt.state.volume);
+    let (x, y) = press_volume(&mut rt, 0.25);
+    rt.pointer_up(x, y);
+    settle(&mut rt);
+    assert!((rt.state.volume - 0.25).abs() < 0.02, "volume {}", rt.state.volume);
 }
 
 #[test]
-fn a_click_on_the_volume_knob_leaves_the_volume_alone() {
+fn dragging_the_volume_slider_right_raises_and_left_lowers_it() {
     let mut rt = runtime(true);
     rt.update(|s, _| s.set_volume(0.5));
     settle(&mut rt);
-    click(&mut rt, "volume");
-    assert!((rt.state.volume - 0.5).abs() < 1e-6, "volume {}", rt.state.volume);
+    drag_volume(&mut rt, 0.5, 0.75);
+    assert!((rt.state.volume - 0.75).abs() < 0.02, "volume {}", rt.state.volume);
+    drag_volume(&mut rt, 0.75, 0.2);
+    assert!((rt.state.volume - 0.2).abs() < 0.02, "volume {}", rt.state.volume);
 }
 
 #[test]
-fn the_volume_knob_clamps_between_silent_and_full() {
+fn dragging_past_either_end_of_the_volume_slider_clamps_to_silent_and_full() {
     let mut rt = runtime(true);
-    rt.update(|s, _| s.set_volume(0.9));
+    rt.update(|s, _| s.set_volume(0.5));
     settle(&mut rt);
-    turn_volume(&mut rt, -1000.0);
+    drag_volume(&mut rt, 0.5, 1.5);
     assert_eq!(rt.state.volume, 1.0);
-    turn_volume(&mut rt, 1000.0);
+    drag_volume(&mut rt, 0.5, -0.5);
     assert_eq!(rt.state.volume, 0.0);
 }
 
 #[test]
-fn holding_the_volume_knob_holds_the_pointer_still_until_release() {
+fn the_volume_slider_steps_with_the_arrow_keys_when_focused() {
     let mut rt = runtime(true);
     rt.update(|s, _| s.set_volume(0.5));
     settle(&mut rt);
-    let (x, y) = press_volume(&mut rt);
-    assert!(rt.pointer_locked(), "the press holds the pointer");
-    assert_eq!(rt.cursor(), rune::Cursor::Hidden);
-    // A mouse moved further down than the screen has room for below the knob.
-    for _ in 0..20 {
-        rt.pointer_motion(0.0, VOLUME_DRAG / 10.0);
-        rt.frame(1.0 / 60.0);
-    }
-    assert_eq!(rt.state.volume, 0.0, "turned all the way down in one movement");
-    assert_eq!(rt.pointer(), Some((x, y)), "the cursor stayed on the knob");
+    let (x, y) = press_volume(&mut rt, 0.5);
     rt.pointer_up(x, y);
     settle(&mut rt);
-    assert!(!rt.pointer_locked(), "the release gives the pointer back");
-    rt.pointer_motion(0.0, -VOLUME_DRAG);
-    settle(&mut rt);
-    assert_eq!(rt.state.volume, 0.0, "the mouse no longer turns it");
+    key(&mut rt, Key::Right);
+    assert!((rt.state.volume - 0.55).abs() < 1e-4, "volume {}", rt.state.volume);
+    key(&mut rt, Key::Left);
+    key(&mut rt, Key::Left);
+    assert!((rt.state.volume - 0.45).abs() < 1e-4, "volume {}", rt.state.volume);
 }
 
 #[test]
-fn escape_while_turning_a_muted_volume_knob_keeps_it_muted_at_its_volume() {
+fn escape_while_dragging_the_volume_slider_puts_the_volume_back() {
+    let mut rt = runtime(true);
+    rt.update(|s, _| s.set_volume(0.5));
+    settle(&mut rt);
+    let (x, y) = press_volume(&mut rt, 0.5);
+    let r = rect_of_key(&rt, "volume");
+    rt.pointer_move(r[0] + r[2] * 0.1, y);
+    rt.frame(1.0 / 60.0);
+    assert!(rt.state.volume < 0.2, "dragged to {}", rt.state.volume);
+    rt.key(KeyEvent { key: Key::Escape, mods: Mods::default() });
+    settle(&mut rt);
+    rt.pointer_up(x, y);
+    settle(&mut rt);
+    assert!((rt.state.volume - 0.5).abs() < 1e-6, "volume {}", rt.state.volume);
+}
+
+#[test]
+fn escape_while_dragging_a_muted_volume_slider_keeps_it_muted_at_its_volume() {
     let mut rt = runtime(true);
     rt.update(|s, _| {
         s.set_volume(0.6);
         s.toggle_mute();
     });
     settle(&mut rt);
-    let (x, y) = press_volume(&mut rt);
-    rt.pointer_motion(0.0, -30.0);
-    rt.frame(1.0 / 60.0);
-    assert!(!rt.state.muted, "turning the knob unmutes");
+    let (x, y) = press_volume(&mut rt, 0.5);
+    assert!(!rt.state.muted, "pressing the slider unmutes");
     rt.key(KeyEvent { key: Key::Escape, mods: Mods::default() });
     settle(&mut rt);
     rt.pointer_up(x, y);
     settle(&mut rt);
     assert!(rt.state.muted, "Escape puts the mute back");
     assert!((rt.state.volume - 0.6).abs() < 1e-6, "volume {}", rt.state.volume);
-}
-
-#[test]
-fn escape_while_turning_the_volume_knob_puts_the_volume_back() {
-    let mut rt = runtime(true);
-    rt.update(|s, _| s.set_volume(0.5));
-    settle(&mut rt);
-    let (x, y) = press_volume(&mut rt);
-    rt.pointer_motion(0.0, 30.0);
-    rt.frame(1.0 / 60.0);
-    assert!(rt.state.volume < 0.5);
-    rt.key(KeyEvent { key: Key::Escape, mods: Mods::default() });
-    settle(&mut rt);
-    assert!(!rt.pointer_locked());
-    assert!((rt.state.volume - 0.5).abs() < 1e-6, "volume {}", rt.state.volume);
-    rt.pointer_up(x, y);
-    settle(&mut rt);
-    assert!((rt.state.volume - 0.5).abs() < 1e-6, "volume {}", rt.state.volume);
 }
 
 #[test]

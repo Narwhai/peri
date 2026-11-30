@@ -13,8 +13,6 @@ mod picture_dialog;
 mod picture_picker;
 mod player;
 mod queue;
-#[cfg(test)]
-pub(crate) use player::VOLUME_DRAG;
 mod search;
 mod song_menu;
 mod settings;

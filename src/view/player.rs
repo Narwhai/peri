@@ -1,8 +1,6 @@
 //! The now-playing bar: cover, title, transport, seek bar and volume.
 
-use std::f32::consts::PI;
-
-use rune::{Align, Color, Cursor, Drag, El, LineCap, Phase, Shadow, Shape, SurfaceFit, Tx, canvas, col, el, icon, row, text};
+use rune::{Align, Color, Cursor, Drag, El, Phase, Shadow, SurfaceFit, Tx, col, el, icon, row, text};
 
 use super::*;
 use crate::app::{App, SEEK_STEP};
@@ -134,7 +132,7 @@ fn seek_bar(s: &App, p: &Palette) -> El {
     let position = s.shown_position();
     let fraction = duration.filter(|d| *d > 0.0).map_or(0.0, |d| (position / d).clamp(0.0, 1.0) as f32);
     let enabled = s.current.is_some() && duration.is_some();
-    let track = fader("seek", fraction, enabled, s.seek_preview.is_some(), p)
+    let track = fader("seek", "seek", fraction, enabled, s.seek_preview.is_some(), p)
         .a11y_value(clock(position))
         .on_step(|s: &mut App, steps, _tx| s.seek_by(steps as f64 * SEEK_STEP))
         .on_drag(|s: &mut App, d: &mut Drag, _tx: &mut Tx| {
@@ -161,79 +159,37 @@ fn seek_bar(s: &App, p: &Palette) -> El {
         .child(text(duration.map(clock).unwrap_or_else(|| "–:––".into())).key("total").font(NUM).color(p.tx3).w(40.0))
 }
 
-/// Points of vertical drag that sweep the volume knob across its whole 0 to 1 range.
-pub(crate) const VOLUME_DRAG: f32 = 150.0;
-/// The knob's diameter, and the radius of its 270° sweep track.
-const KNOB: f32 = 38.0;
-const SWEEP_R: f32 = 15.0;
-/// The sweep starts at 135° (7:30, clockwise from 3 o'clock in screen space) and spans 270°.
-const SWEEP_START: f32 = 3.0 * PI / 4.0;
-const SWEEP: f32 = 3.0 * PI / 2.0;
-
-/// The volume as a rotary knob: drag up to turn it up, down to turn it down. While the button
-/// is held the cursor stays still and hidden, so the knob turns as far as the mouse moves, not
-/// only as far as the screen's edge.
+/// The volume as a horizontal slider, like the seek bar: a press or drag along it sets the volume
+/// live, unmuting. Escape during a drag puts back the volume and mute it started from.
 fn volume_slider(s: &App, p: &Palette) -> El {
     let shown = if s.muted { 0.0 } else { s.volume };
-    let c = KNOB / 2.0;
-    let mut arcs = Shape::new().stroke_with(sweep(c, SWEEP_START, SWEEP), false, 2.5, LineCap::Round, p.ui);
-    if shown > 0.0 {
-        arcs = arcs.stroke_with(sweep(c, SWEEP_START, SWEEP * shown), false, 2.5, LineCap::Round, p.accent);
-    }
-    // The indicator points up at half volume; the body turns from there.
-    let turn = (shown - 0.5) * SWEEP;
-    let body = el()
-        .key("volume-body")
-        .size(26.0, 26.0)
-        .radius(13.0)
-        .pin(Some(c - 13.0), Some(c - 13.0), None, None)
-        .gradient(p.ui, p.bg2)
-        .border(1.0, p.ui2.alpha(0.5))
-        .shadow(1.5, 4.0, Color::BLACK.alpha(0.4))
-        .rotate(turn)
-        .rotate_motion(SNAPPY)
-        .child(el().size(3.0, 8.0).radius(1.5).fill(p.tx).pin(Some(11.5), Some(3.0), None, None));
-    el().key("volume")
-        .role("slider")
-        .label("Volume")
-        .size(KNOB, KNOB)
-        .cursor(Cursor::ResizeRow)
+    fader("volume", "Volume", shown, true, s.volume_before_drag.is_some(), p)
+        .w(VOLUME_W)
         .a11y_value(format!("{}%", (shown * 100.0).round()))
         .on_step(|s: &mut App, steps, _tx| s.set_volume(s.volume + steps as f32 * 0.05))
         // The press keeps the volume and mute it started from, so Escape puts both back.
         .on_drag(|s: &mut App, d: &mut Drag, _tx: &mut Tx| match d.phase {
-            Phase::Down => s.volume_before_drag = Some((s.volume, s.muted)),
+            Phase::Down => {
+                s.volume_before_drag = Some((s.volume, s.muted));
+                s.set_volume((d.x / d.w).clamp(0.0, 1.0));
+            }
+            Phase::Move => s.set_volume((d.x / d.w).clamp(0.0, 1.0)),
             Phase::Up => {
-                if let (true, Some((volume, muted))) = (d.cancelled(), s.volume_before_drag.take()) {
+                let before = s.volume_before_drag.take();
+                if let (true, Some((volume, muted))) = (d.cancelled(), before) {
                     s.restore_volume(volume, muted);
                 }
-                s.volume_before_drag = None;
             }
-            Phase::Move => {}
         })
-        .pointer_lock(|s: &mut App, [_, dy]: [f32; 2], _tx: &mut Tx| {
-            let shown = if s.muted { 0.0 } else { s.volume };
-            s.set_volume(shown - dy / VOLUME_DRAG);
-        })
-        .child(canvas(arcs).pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)))
-        .child(body)
 }
 
-/// Points along the circle of radius `SWEEP_R` about `c`, from angle `from` through `span` radians.
-fn sweep(c: f32, from: f32, span: f32) -> Vec<[f32; 2]> {
-    let steps = ((span.abs() / (PI / 48.0)).ceil() as usize).max(1);
-    (0..=steps)
-        .map(|i| {
-            let a = from + span * i as f32 / steps as f32;
-            [c + SWEEP_R * a.cos(), c + SWEEP_R * a.sin()]
-        })
-        .collect()
-}
+/// The volume slider's width: fits the right-hand row beside the queue and mute buttons.
+const VOLUME_W: f32 = 100.0;
 
 /// The seek bar as a hardware-style fader: a recessed slot, with a round handle at the played
 /// fraction. The handle's inner dot lights in the accent while the bar is hovered or dragged.
 /// The hit area is the track's full width, so a press at `d.x / d.w` maps to the seek fraction.
-fn fader(key: &'static str, fraction: f32, enabled: bool, dragging: bool, p: &Palette) -> El {
+fn fader(key: &'static str, label: &'static str, fraction: f32, enabled: bool, dragging: bool, p: &Palette) -> El {
     let fill = if enabled { p.accent } else { p.ui };
     let slot = el()
         .key("bar")
@@ -273,7 +229,7 @@ fn fader(key: &'static str, fraction: f32, enabled: bool, dragging: bool, p: &Pa
         );
     el().key(key)
         .role("slider")
-        .label(key)
+        .label(label)
         .hover_group()
         .h(FADER_H)
         .min_w(40.0)

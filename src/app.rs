@@ -373,7 +373,7 @@ pub struct App {
     pub seek_preview: Option<f32>,
     pub volume: f32,
     pub muted: bool,
-    /// While the volume knob is held: the volume and mute it started from, which Escape restores.
+    /// While the volume slider is held: the volume and mute it started from, which Escape restores.
     pub volume_before_drag: Option<(f32, bool)>,
     pub shuffle: bool,
     pub repeat: Repeat,
@@ -2365,7 +2365,7 @@ impl App {
         self.apply_gain();
     }
 
-    /// Puts the volume and mute back as they were, as when a knob drag is cancelled.
+    /// Puts the volume and mute back as they were, as when a slider drag is cancelled.
     pub fn restore_volume(&mut self, volume: f32, muted: bool) {
         self.volume = volume.clamp(0.0, 1.0);
         self.muted = muted;
