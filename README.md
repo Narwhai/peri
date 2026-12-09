@@ -23,7 +23,27 @@ tags/album art.
 The following text is purely AI generated. I intend on writing proper documentation
 myself once this is further along, but the information below is accurate at least.
 
+## Download
+
+Built downloads are on the [Releases page](https://github.com/Narwhai/peri/releases). Each
+archive holds the `peri` program on its own (no installer) with this README and the changelog.
+Pick the one for your system:
+
+| System | File |
+| --- | --- |
+| Linux, x86_64 | `peri-vX.Y.Z-x86_64-unknown-linux-gnu.tar.gz` |
+| macOS, Apple Silicon (M1 and later) | `peri-vX.Y.Z-aarch64-apple-darwin.tar.gz` |
+| macOS, Intel | `peri-vX.Y.Z-x86_64-apple-darwin.tar.gz` |
+| Windows, x86_64 | `peri-vX.Y.Z-x86_64-pc-windows-msvc.zip` |
+
+- **Check the download:** `SHA256SUMS.txt` on the same page lists each file's checksum, for `sha256sum -c SHA256SUMS.txt`.
+- **Linux:** the program is built on Ubuntu 24.04 and needs glibc 2.39 or newer. It also needs ALSA (`libasound2`; PipeWire works through `pipewire-alsa`) and a Wayland or X11 desktop.
+- **macOS and Windows:** the programs aren't signed yet, so macOS and Windows warn the first time you open one.
+- There's no Linux arm64 download yet; build it from source (below).
+
 ## Run
+
+Building needs Rust 1.95 or newer.
 
 ```sh
 cargo run --release                     # scan the saved library folders (see Settings)
