@@ -36,6 +36,7 @@ Pick the one for your system:
 | macOS, Intel | `peri-vX.Y.Z-x86_64-apple-darwin.tar.gz` |
 | Windows, x86_64 | `peri-vX.Y.Z-x86_64-pc-windows-msvc.zip` |
 
+- **Licence:** each archive includes `LICENSE` (GPL-3.0-or-later).
 - **Check the download:** `SHA256SUMS.txt` on the same page lists each file's checksum, for `sha256sum -c SHA256SUMS.txt`.
 - **Linux:** the program is built on Ubuntu 24.04 and needs glibc 2.39 or newer. It also needs ALSA (`libasound2`; PipeWire works through `pipewire-alsa`) and a Wayland or X11 desktop.
 - **macOS and Windows:** the programs aren't signed yet, so macOS and Windows warn the first time you open one.
@@ -227,3 +228,16 @@ cargo run -- --snap out.png --scene playing --theme light    # scenes: library p
 ```
 
 Headless runs (`--snap`, `--script`, `--tree`) never open the audio device and keep views in memory.
+
+## Licence
+
+Copyright (C) 2026 Roman Soriano
+
+Peri is free software: you can redistribute it and/or modify it under the terms of the GNU General
+Public License as published by the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version. It is distributed in the hope that it will be useful, but
+WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A
+PARTICULAR PURPOSE. See [LICENSE](LICENSE) for the full text.
+
+Peri builds on libraries under their own licences (MIT, Apache-2.0, BSD, MPL-2.0 and others), and
+Rune embeds the Inter and IBM Plex Mono fonts under the SIL Open Font License 1.1.

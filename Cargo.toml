@@ -6,7 +6,7 @@ edition = "2024"
 rust-version = "1.95"
 description = "A desktop music player that shows everyone credited on your songs"
 repository = "https://github.com/Narwhai/peri"
-# license: not chosen yet (see docs/release-plan-2026-12.md, Open questions).
+license = "GPL-3.0-or-later"
 
 [dependencies]
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
