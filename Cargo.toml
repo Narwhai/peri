@@ -2,6 +2,11 @@
 name = "peri"
 version = "0.1.0"
 edition = "2024"
+# Lowest toolchain that builds the locked dependencies: Rune uses `if let` guards (stable in 1.95).
+rust-version = "1.95"
+description = "A desktop music player that shows everyone credited on your songs"
+repository = "https://github.com/Narwhai/peri"
+# license: not chosen yet (see docs/release-plan-2026-12.md, Open questions).
 
 [dependencies]
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
