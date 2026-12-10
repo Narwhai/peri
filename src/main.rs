@@ -383,7 +383,14 @@ fn scene_graph(s: &mut App) {
     s.graph_found();
 }
 
+/// The app's icon at the size the window and taskbar use (rendered by `packaging/icons/make_icon.py`).
+const ICON: &[u8] = include_bytes!("../packaging/icons/peri-256.png");
+
 fn main() {
+    // The window, taskbar and Dock icon while it runs. A headless run sets nothing.
+    if let Err(e) = rune::set_app_icon(ICON) {
+        eprintln!("peri: app icon: {e}");
+    }
     // `rune::run` is `App::new(spec).run()`; `App` alone takes the close hook.
     rune::App::new(AppSpec {
         scenes: &[
