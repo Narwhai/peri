@@ -383,10 +383,16 @@ fn scene_graph(s: &mut App) {
     s.graph_found();
 }
 
+/// The reverse-DNS application id, shared with the desktop entry and AppStream metadata.
+const APP_ID: &str = "io.github.narwhai.Peri";
+
 /// The app's icon at the size the window and taskbar use (rendered by `packaging/icons/make_icon.py`).
-const ICON: &[u8] = include_bytes!("../packaging/icons/peri-256.png");
+const ICON: &[u8] = include_bytes!("../packaging/icons/hicolor/256x256/io.github.narwhai.Peri.png");
 
 fn main() {
+    // The id windows report on Linux (Wayland app_id, X11 WM_CLASS), so desktops match them to
+    // the installed io.github.narwhai.Peri.desktop entry and its icon (packaging/linux).
+    rune::set_app_id(APP_ID);
     // The window, taskbar and Dock icon while it runs. A headless run sets nothing.
     if let Err(e) = rune::set_app_icon(ICON) {
         eprintln!("peri: app icon: {e}");

@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Copyright 2026 Roman Soriano -->
+<component type="desktop-application">
+  <id>io.github.narwhai.Peri</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <name>Peri</name>
+  <summary>Play your music library and see everyone credited on your songs</summary>
+  <developer id="io.github.narwhai">
+    <name>Roman Soriano</name>
+  </developer>
+  <description>
+    <p>
+      Peri is a desktop music player that reads the tags in your music files directly. It shows
+      everyone credited on a song (composers, producers, performers and more) and links artists
+      to the people they have worked with.
+    </p>
+    <ul>
+      <li>Saved views with filters, sorts and grouping over songs or albums</li>
+      <li>Album, artist, label and collaboration pages</li>
+      <li>A graph of artists and their collaborators</li>
+      <li>A queue, play counts and Last.fm scrobbling</li>
+    </ul>
+  </description>
+  <launchable type="desktop-id">io.github.narwhai.Peri.desktop</launchable>
+  <url type="homepage">https://github.com/Narwhai/peri</url>
+  <url type="bugtracker">https://github.com/Narwhai/peri/issues</url>
+  <categories>
+    <category>AudioVideo</category>
+    <category>Audio</category>
+    <category>Player</category>
+  </categories>
+  <content_rating type="oars-1.1"/>
+  <provides>
+    <binary>peri</binary>
+  </provides>
+</component>
