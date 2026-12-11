@@ -171,7 +171,7 @@ jobs:
           version=$GITHUB_REF_NAME
           awk -v h="## [$version]" '
             index($0, h) == 1 { f = 1; next }
-            /^## / { f = 0 }
+            /^## / || /^\[[^]]+\]: / { f = 0 }
             f' CHANGELOG.md > notes.md
           grep -q '[^[:space:]]' notes.md || echo "Release $GITHUB_REF_NAME" > notes.md
 

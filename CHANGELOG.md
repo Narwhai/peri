@@ -6,10 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). The version in `Cargo.toml` is the
 only version source; a release tag is that version exactly (`0.1.0`, no `v`).
 
-## [0.1.0] - Unreleased
+## [0.1.0] - 2026-12-11
 
-The first release: per-OS downloads for Linux x86_64, macOS (Apple Silicon and Intel) and
-Windows x86_64.
+The first release: per-OS downloads for Linux x86_64 (AppImage and tarball), macOS (Apple Silicon
+and Intel) and Windows x86_64.
 
 ### Added
 
@@ -23,3 +23,5 @@ Windows x86_64.
 - Graph tab: artists joined by the people they've worked with, colour-coded by link kind.
 - Queue panel, play counts, Last.fm scrobbling, themes (Bolis and Peridot) with light and dark
   modes, and zoom.
+
+[0.1.0]: https://github.com/Narwhai/peri/releases/tag/0.1.0
