@@ -7,7 +7,8 @@ name: release
 
 on:
   push:
-    tags: ['v*.*.*']
+    # A release tag is the bare version from Cargo.toml: 0.1.0, or 0.1.0-rc.1 for a pre-release.
+    tags: ['[0-9]+.[0-9]+.[0-9]+*']
   workflow_dispatch:
 
 permissions:
@@ -30,7 +31,7 @@ jobs:
         shell: bash
         run: |
           pkg=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
-          if [ "$GITHUB_REF_NAME" != "v$pkg" ]; then
+          if [ "$GITHUB_REF_NAME" != "$pkg" ]; then
             echo "Tag $GITHUB_REF_NAME does not match Cargo.toml version $pkg" >&2
             exit 1
           fi
@@ -167,7 +168,7 @@ jobs:
         shell: bash
         run: |
           (cd dist && sha256sum peri-* > SHA256SUMS.txt)
-          version=${GITHUB_REF_NAME#v}
+          version=$GITHUB_REF_NAME
           awk -v h="## [$version]" '
             index($0, h) == 1 { f = 1; next }
             /^## / { f = 0 }
@@ -184,6 +185,6 @@ jobs:
           gh release create "$GITHUB_REF_NAME" \
             --repo "$GITHUB_REPOSITORY" \
             --draft --verify-tag $pre \
-            --title "Peri ${GITHUB_REF_NAME#v}" \
+            --title "Peri $GITHUB_REF_NAME" \
             --notes-file notes.md \
             dist/peri-* dist/SHA256SUMS.txt
