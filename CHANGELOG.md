@@ -18,6 +18,9 @@ only version source; a release tag is that version exactly (`0.1.0`, no `v`).
 - Play on an album (a card's play button, Play album, the album page's Play and its tracks)
   queues only that album instead of continuing into the next albums of the view.
   Double-clicking a song on an album list card still continues through the view.
+- No header tab is selected while the search results show. An album, artist or label opened
+  from the results selects Library (and is saved as the open tab), even when the search was
+  typed on Home or Graph.
 
 ## [0.1.0] - 2026-12-11
 

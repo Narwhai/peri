@@ -142,6 +142,12 @@ pub enum Page {
     Home,
 }
 
+/// Whether going from `from` to `to` opens a search result: an album, artist, label or
+/// collaboration page from the results.
+fn left_search_for_result(from: &Page, to: &Page) -> bool {
+    *from == Page::Search && matches!(to, Page::Album(_) | Page::Artist(_) | Page::Label(_) | Page::Collab(_))
+}
+
 /// The header's tabs, which the window remembers across launches.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -1441,7 +1447,16 @@ impl App {
         self.artist_tab = ArtistTab::Releases;
         self.artist_credits_closed = false;
         self.artist_related_open.clear();
+        let result = left_search_for_result(&self.page, &page);
         let left = std::mem::replace(&mut self.page, page);
+        if result {
+            // A search result belongs to the library, wherever the search was typed: the Library
+            // tab takes over from Home or Graph, and Back ends in the library.
+            if matches!(self.history.first(), Some(Page::Home | Page::Graph)) {
+                self.history.remove(0);
+            }
+            self.save_tab(Tab::Library);
+        }
         if left == Page::Library {
             self.library_scroll_saved = self.library_scroll.get();
         } else {
@@ -1560,14 +1575,22 @@ impl App {
         }
     }
 
-    /// Whether the Graph tab is the one open: its page, or a page opened from it.
+    /// Whether the Graph tab is the one open: its page, or a page opened from it. Not while
+    /// the search results show: they belong to no tab.
     pub fn in_graph(&self) -> bool {
-        self.page == Page::Graph || self.history.first() == Some(&Page::Graph)
+        self.page != Page::Search && (self.page == Page::Graph || self.history.first() == Some(&Page::Graph))
     }
 
-    /// Whether the Home tab is the one open: its page, or a page opened from it.
+    /// Whether the Home tab is the one open: its page, or a page opened from it. Not while the
+    /// search results show.
     pub fn in_home(&self) -> bool {
-        self.page == Page::Home || self.history.first() == Some(&Page::Home)
+        self.page != Page::Search && (self.page == Page::Home || self.history.first() == Some(&Page::Home))
+    }
+
+    /// Whether the Library tab is the one open: any page that isn't Home's, Graph's or the
+    /// search results.
+    pub fn in_library(&self) -> bool {
+        self.page != Page::Search && !self.in_home() && !self.in_graph()
     }
 
     /// Rebuilds the graph when the library or relations changed since it was built.

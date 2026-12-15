@@ -931,3 +931,50 @@ fn title_of(rt: &Runtime<App>, row: &str) -> (f32, f32) {
     let e = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("title") && e.path.contains(&format!("/{row}/"))).unwrap_or_else(|| panic!("no title in {row}"));
     (e.rect[0] + e.rect[2] / 2.0, e.rect[1] + e.rect[3] / 2.0)
 }
+
+/// Whether the header tab keyed `key` shows as the selected one: only that one has flares.
+fn tab_on(rt: &Runtime<App>, key: &str) -> bool {
+    assert!(rt.find(key).is_some(), "no tab {key}");
+    rt.find(&format!("{key}-flare-left")).is_some()
+}
+
+fn search_for(rt: &mut Runtime<App>, query: &str) {
+    let query = query.to_string();
+    rt.update(move |s, tx| {
+        s.search = rune::TextEdit::new(&query);
+        s.searched(tx);
+    });
+    settle(rt);
+}
+
+#[test]
+fn no_tab_is_selected_while_the_search_results_show() {
+    let mut rt = runtime();
+    assert!(tab_on(&rt, "home-tab"));
+    search_for(&mut rt, "laraaji");
+    assert_eq!(rt.state.page, Page::Search);
+    for tab in ["home-tab", "library-tab", "graph-tab"] {
+        assert!(!tab_on(&rt, tab), "{tab} isn't selected on the results");
+    }
+    search_for(&mut rt, "");
+    assert_eq!(rt.state.page, Page::Home, "clearing goes back to Home");
+    assert!(tab_on(&rt, "home-tab"), "and selects it again");
+}
+
+#[test]
+fn a_result_opened_from_a_search_typed_on_home_belongs_to_the_library() {
+    let mut rt = runtime();
+    search_for(&mut rt, "spaces");
+    let spaces = album(&rt, "Spaces");
+    rt.update(move |s, tx| s.show_album(spaces, tx));
+    settle(&mut rt);
+    assert_eq!(rt.state.open_album(), Some(spaces));
+    assert!(tab_on(&rt, "library-tab"), "the Library tab is selected on a result");
+    assert!(!tab_on(&rt, "home-tab"));
+    assert_eq!(rt.state.history, [Page::Search], "Back goes to the results, not Home");
+    click(&mut rt, "back");
+    assert_eq!(rt.state.page, Page::Search);
+    search_for(&mut rt, "");
+    assert_eq!(rt.state.page, Page::Library, "with the search cleared, the library is under the results");
+    assert!(tab_on(&rt, "library-tab"));
+}

@@ -310,8 +310,8 @@ fn tab_flare(key: String, left: bool, edge: Color, fill: Color) -> El {
 
 /// The header's tabs: Home, Library (the views, and the pages opened from them) and Graph.
 fn tabs(s: &App, p: &Palette) -> El {
-    let (home, graph) = (s.in_home(), s.in_graph());
-    let ons = [home, !home && !graph, graph];
+    // None is on while the search results show: they belong to no tab.
+    let ons = [s.in_home(), s.in_library(), s.in_graph()];
     // Like Chrome's tabs: the active one is a folder tab joined to the page, the others bare labels on the header.
     let tab = |i: usize, key: &'static str, glyph: &'static Icon, hue: Color, label: &'static str, help: &'static str| {
         let on = ons[i];
