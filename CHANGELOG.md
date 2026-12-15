@@ -6,6 +6,19 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). The version in `Cargo.toml` is the
 only version source; a release tag is that version exactly (`0.1.0`, no `v`).
 
+## [Unreleased]
+
+### Added
+
+- The queue panel's header has a Clear button: it empties the queue down to the playing song,
+  which keeps playing.
+
+### Changed
+
+- Play on an album (a card's play button, Play album, the album page's Play and its tracks)
+  queues only that album instead of continuing into the next albums of the view.
+  Double-clicking a song on an album list card still continues through the view.
+
 ## [0.1.0] - 2026-12-11
 
 The first release: per-OS downloads for Linux x86_64 (AppImage and tarball), macOS (Apple Silicon

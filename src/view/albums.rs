@@ -186,17 +186,18 @@ pub(super) fn list_card(s: &App, a: usize, section: Option<usize>, p: &Palette) 
         .fill(p.bg2)
         .gap(14.0)
         .child(row().gap(18.0).items_start().child(art).child(head))
-        .child(track_table(s, a, &format!("album{a}"), &s.views.active().columns, &s.views.active().widths, s.view_matches.as_ref(), &s.search_words, p));
+        .child(track_table(s, a, &format!("album{a}"), &s.views.active().columns, &s.views.active().widths, s.view_matches.as_ref(), &s.search_words, true, p));
     // Padding, not margin: virtual rows size each row by its box, so the gap sits inside it.
     col().w_full().pb(16.0).child(card)
 }
 
 /// The album's songs as a table with the page columns, its columns sized to its songs (`table`
-/// keys what they measure to). Double-click plays the album from that song. Album cards in
-/// list views use the view's columns instead, and list only the songs in `matches` when it's
-/// given, with `words` highlighted.
+/// keys what they measure to). Double-click plays the album from that song, then (`in_view`, an
+/// album card in a list view) the view's albums after it. Album cards in list views use the
+/// view's columns instead, and list only the songs in `matches` when it's given, with `words`
+/// highlighted.
 #[allow(clippy::too_many_arguments)]
-fn track_table(s: &App, a: usize, table: &str, shown: &[Property], widths: &Widths, matches: Option<&HashSet<usize>>, words: &[String], p: &Palette) -> El {
+fn track_table(s: &App, a: usize, table: &str, shown: &[Property], widths: &Widths, matches: Option<&HashSet<usize>>, words: &[String], in_view: bool, p: &Palette) -> El {
     let album = &s.albums()[a];
     let keep = |i: usize| matches.is_none_or(|m| m.contains(&i));
     let listed: Vec<usize> = album.tracks.iter().copied().filter(|&i| keep(i)).collect();
@@ -212,7 +213,7 @@ fn track_table(s: &App, a: usize, table: &str, shown: &[Property], widths: &Widt
             let label = disc.map_or("No disc".to_string(), |d| format!("Disc {d}"));
             rows = rows.child(row().key(format!("disc{}", disc.unwrap_or(0))).h(30.0).px(8.0).center_y().child(text(label).font(GROUP).color(p.tx2)));
         }
-        rows = rows.child(track_line(s, t, i, n, a, columns, words, p));
+        rows = rows.child(track_line(s, t, i, n, a, columns, words, in_view, p));
     }
     let body = col()
         .child(table::header("tracks-header", "#", columns, 8.0, p))
@@ -222,7 +223,7 @@ fn track_table(s: &App, a: usize, table: &str, shown: &[Property], widths: &Widt
 }
 
 #[allow(clippy::too_many_arguments)]
-fn track_line(s: &App, t: &Track, i: usize, n: usize, a: usize, columns: table::Columns, words: &[String], p: &Palette) -> El {
+fn track_line(s: &App, t: &Track, i: usize, n: usize, a: usize, columns: table::Columns, words: &[String], in_view: bool, p: &Palette) -> El {
     let current = s.current == Some(i);
     let lead: El = if current {
         icon(if s.playing { &icons::BARS } else { &icons::PAUSE }, 13.0).color(p.accent)
@@ -234,7 +235,7 @@ fn track_line(s: &App, t: &Track, i: usize, n: usize, a: usize, columns: table::
         .key(format!("t{i}"))
         .label(format!("{} by {}", t.title, t.artist().as_deref().unwrap_or(s.albums()[a].artist_name())))
         .on_press(move |s: &mut App| s.selected = Some(i))
-        .on_double_press_tx(move |s: &mut App, tx| s.play_album(a, Some(i), tx))
+        .on_double_press_tx(move |s: &mut App, tx| if in_view { s.play_album_in_view(a, i, tx) } else { s.play_album(a, Some(i), tx) })
         .on_secondary_press(move |s: &mut App, at, _tx| s.song_menu = Some((SongMenuTarget::Track(i), at)))
 }
 
@@ -409,7 +410,7 @@ pub(super) fn album_page(s: &App, a: usize, p: &Palette) -> El {
         .gap(22.0)
         .child(back)
         .child(top)
-        .child(track_table(s, a, "album-page", &s.views.page_columns, &s.views.page_widths, None, &[], p))
+        .child(track_table(s, a, "album-page", &s.views.page_columns, &s.views.page_widths, None, &[], false, p))
         .children(album.label.as_deref().map(|label| release_line(album.year, label, p)));
     let more = more_by(s, a, p);
     if let Some(more) = more {

@@ -267,6 +267,17 @@ impl Queue {
         true
     }
 
+    /// Leaves only the current entry: no history, nothing upcoming, and a list of just that track
+    /// so unshuffling doesn't bring the rest back. False when there was nothing else to clear.
+    pub fn clear(&mut self) -> bool {
+        if self.order.len() == 1 {
+            return false;
+        }
+        let current = self.current();
+        *self = Queue::fresh(vec![current], vec![Entry::from_list(current)], 0);
+        true
+    }
+
     /// Makes entry `index` the current one; everything before it becomes history. Its track,
     /// or None when there is no such entry.
     pub fn jump(&mut self, index: usize) -> Option<usize> {
@@ -374,6 +385,19 @@ mod tests {
         assert_eq!(q.next(Repeat::All), Some(10));
         assert_eq!(q.prev(Repeat::Off), None);
         assert_eq!(q.prev(Repeat::All), Some(12));
+    }
+
+    #[test]
+    fn clearing_keeps_only_the_current_track() {
+        let mut q = queue(vec![1, 2, 3, 4], 2);
+        q.play_next(&[9]);
+        assert!(q.clear());
+        assert_eq!(tracks(&q), [2]);
+        assert_eq!((q.current(), q.pos(), q.base()), (2, 0, &[2][..]));
+        assert!(!q.edited(), "a cleared queue has no edits for a new list to ask about");
+        q.unshuffle();
+        assert_eq!(tracks(&q), [2], "unshuffling doesn't bring the old list back");
+        assert!(!q.clear(), "nothing more to clear");
     }
 
     #[test]

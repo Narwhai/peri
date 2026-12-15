@@ -106,19 +106,63 @@ fn clicking_a_card_opens_the_album_page_and_escape_goes_back() {
     assert_eq!(rt.state.page, Page::Library);
 }
 
+/// The songs the queue holds, by title, in play order.
+fn queued_titles(rt: &Runtime<App>) -> Vec<String> {
+    rt.state.queue.as_ref().expect("a queue").entries().iter().map(|e| rt.state.tracks()[e.track].title.clone()).collect()
+}
+
+fn album_titles(rt: &Runtime<App>, a: usize) -> Vec<String> {
+    rt.state.albums()[a].tracks.iter().map(|&i| rt.state.tracks()[i].title.clone()).collect()
+}
+
 #[test]
-fn playing_an_album_continues_into_the_next_album_of_the_view() {
+fn the_album_pages_play_queues_only_that_album() {
     let mut rt = runtime();
     click(&mut rt, "mode/albums");
     let a = album(&rt, "Get Up");
     click(&mut rt, &album_key(a, None));
     click(&mut rt, "page-play");
-    let titles = |rt: &Runtime<App>| rt.state.tracks()[rt.state.current.expect("playing")].title.clone();
-    assert_eq!(titles(&rt), "New Jeans");
-    for _ in 0..4 {
+    assert_eq!(rt.state.tracks()[rt.state.current.expect("playing")].title, "New Jeans");
+    assert_eq!(queued_titles(&rt), album_titles(&rt, a), "Get Up's four songs and nothing after them");
+}
+
+#[test]
+fn a_grid_cards_play_button_queues_only_that_album() {
+    let mut rt = runtime();
+    click(&mut rt, "mode/albums");
+    let a = album(&rt, "Get Up");
+    rt.update(move |s, tx| s.play_album(a, None, tx));
+    settle(&mut rt);
+    assert_eq!(queued_titles(&rt), album_titles(&rt, a));
+}
+
+#[test]
+fn double_clicking_a_song_on_an_album_list_card_continues_into_the_next_album_of_the_view() {
+    let mut rt = runtime();
+    click(&mut rt, "mode/albums");
+    click(&mut rt, "layout/list");
+    let (get_up, spaces) = (album(&rt, "Get Up"), album(&rt, "Spaces"));
+    let shy = rt.state.tracks().iter().position(|t| t.title == "Super Shy").unwrap();
+    rt.update(|_, tx| tx.scroll_into_view(format!("t{shy}")));
+    settle(&mut rt);
+    let (x, y) = row_point(&rt, &format!("t{shy}"));
+    for _ in 0..2 {
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(0.05);
+    }
+    settle(&mut rt);
+    assert_eq!(rt.state.current, Some(shy));
+    let shown = shown_titles(&rt);
+    let at = shown.iter().position(|t| t == "Get Up").expect("Get Up is shown");
+    assert_eq!(shown.get(at + 1).map(String::as_str), Some("Spaces"), "Spaces follows Get Up in this view");
+    let expected: Vec<String> = rt.state.shown_albums.iter().flat_map(|&a| album_titles(&rt, a)).collect();
+    assert_eq!(queued_titles(&rt), expected, "a list's double-click queues the view's albums, whole");
+    let after_get_up = album_titles(&rt, get_up).len() - album_titles(&rt, get_up).iter().position(|t| t == "Super Shy").unwrap();
+    for _ in 0..after_get_up {
         click(&mut rt, "next");
     }
-    assert_eq!(titles(&rt), "An Aborted Beginning", "after Get Up's four songs comes Spaces");
+    assert_eq!(rt.state.album_of(rt.state.current.expect("playing")), Some(spaces), "after Get Up comes Spaces");
 }
 
 #[test]

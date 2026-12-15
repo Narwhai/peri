@@ -39,6 +39,10 @@ pub(super) fn panel(s: &App, p: &Palette) -> El {
             let pinned = !s.queue_pinned;
             s.set_queue_pinned(pinned, tx);
         });
+    // Clear leaves the playing song alone, so it's offered only when there's more than that.
+    let clear = s.queue.as_ref().is_some_and(|q| q.entries().len() > 1).then(|| {
+        small_icon_button("queue-clear".into(), &icons::TRASH, "Clear the queue", p).on_press(|s: &mut App| s.queue_clear())
+    });
     let close = small_icon_button("queue-close".into(), &rune_kit::glyphs::CLOSE, "Close the queue (Q)", p).on_press(|s: &mut App| s.queue_shown = false);
     let head = row()
         .key("queue-header")
@@ -49,6 +53,7 @@ pub(super) fn panel(s: &App, p: &Palette) -> El {
         .center_y()
         .child(text("Queue").key("queue-title").font(HEADING).color(p.tx))
         .child(text(count).key("queue-count").font(SMALL).color(p.tx3).grow(1.0).truncate())
+        .children(clear)
         .child(pin)
         .child(close);
     let panel = col().key("queue-panel").w(PANEL_W).h_full().fill(p.bg2).child(head.border_bottom(p)).child(body(s, p));

@@ -284,6 +284,56 @@ fn the_remove_button_takes_a_row_out_of_the_queue() {
 }
 
 #[test]
+fn clear_empties_the_queue_but_the_playing_track_keeps_playing() {
+    let mut rt = runtime(Store::memory());
+    let all: Vec<usize> = (0..rt.state.tracks().len()).collect();
+    rt.update(move |s, tx| s.play_list(all, 2, tx));
+    let eta = idx(&rt, "ETA");
+    rt.update(move |s, tx| s.queue_play_next(vec![eta], tx));
+    settle(&mut rt);
+    click(&mut rt, "queue");
+    let playing = current_title(&rt);
+    click(&mut rt, "queue-clear");
+    assert_eq!(titles(&rt), std::slice::from_ref(&playing), "played, list and added songs all go");
+    assert_eq!(current_title(&rt), playing, "the playing track stays");
+    assert!(rt.state.playing, "and keeps playing");
+    assert_eq!(text_of(&rt, "queue-count"), "Nothing up next");
+    assert!(!has(&rt, "queue-clear"), "nothing left to clear");
+    click(&mut rt, "next");
+    assert_eq!(current_title(&rt), playing, "Next has nowhere to go");
+    rt.update(|s, _| s.toggle_shuffle());
+    rt.update(|s, _| s.toggle_shuffle());
+    assert_eq!(titles(&rt), [playing], "shuffling and unshuffling don't bring the list back");
+}
+
+#[test]
+fn a_cleared_queue_starts_a_new_list_without_asking() {
+    let mut rt = runtime(Store::memory());
+    playing_with_added(&mut rt);
+    rt.update(|s, _| s.queue_clear());
+    let says = idx(&rt, "Says");
+    rt.update(move |s, tx| s.play_index(says, tx));
+    settle(&mut rt);
+    assert!(rt.state.pending_play.is_none(), "no edits left to ask about");
+    assert_eq!(current_title(&rt), "Says");
+}
+
+#[test]
+fn a_cleared_queue_is_saved() {
+    let dir = Dir::new("cleared");
+    let prefs = dir.0.join("prefs.json");
+    let mut rt = runtime(Store::at(prefs.clone()));
+    let all: Vec<usize> = (0..rt.state.tracks().len()).collect();
+    rt.update(move |s, tx| s.play_list(all, 1, tx));
+    rt.update(|s, _| s.queue_clear());
+    let playing = current_title(&rt);
+    drop(rt);
+
+    let rt = runtime(Store::at(prefs));
+    assert_eq!(titles(&rt), [playing], "restored with only the track that was playing");
+}
+
+#[test]
 fn dragging_a_grip_reorders_the_upcoming_rows() {
     let mut rt = runtime(Store::memory());
     playing_with_added(&mut rt);

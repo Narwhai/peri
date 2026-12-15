@@ -1781,14 +1781,22 @@ impl App {
         self.album_index.get(track).copied().flatten()
     }
 
-    /// Plays album `a` from its song `from` (else its first), queueing the albums after it
-    /// in the view's order (or just this album when it isn't in the view).
+    /// Plays album `a` from its song `from` (else its first), queueing only that album: its
+    /// Play buttons and its page's songs.
     pub fn play_album(&mut self, a: usize, from: Option<usize>, tx: &mut Tx) {
         let Some(album) = self.albums.get(a) else { return };
         let Some(&first) = from.or(album.tracks.first().copied()).as_ref() else { return };
-        // The whole album, then the shown albums after it, even when a search hides some of their songs.
-        let list = if self.shown_albums.contains(&a) { self.shown_albums.iter().flat_map(|&s| self.albums[s].tracks.iter().copied()).collect() } else { album.tracks.clone() };
+        let list = album.tracks.clone();
         self.start_list(list, first, false, Some(false), tx);
+    }
+
+    /// Plays song `i` of album `a` from an album view's list, queueing the rest of the album and
+    /// then the shown albums after it, in the view's order (just the album when it isn't shown).
+    pub fn play_album_in_view(&mut self, a: usize, i: usize, tx: &mut Tx) {
+        let Some(album) = self.albums.get(a) else { return };
+        // Whole albums, even when a search hides some of their songs.
+        let list = if self.shown_albums.contains(&a) { self.shown_albums.iter().flat_map(|&s| self.albums[s].tracks.iter().copied()).collect() } else { album.tracks.clone() };
+        self.start_list(list, i, false, Some(false), tx);
     }
 
     /// Plays view `v`'s songs from the first, in order, as the album page's Play does.
@@ -2058,6 +2066,14 @@ impl App {
     /// Removes queue entry `index`; the playing track can't be removed.
     pub fn queue_remove(&mut self, index: usize) {
         if self.queue.as_mut().is_some_and(|q| q.remove(index)) {
+            self.save_queue();
+        }
+    }
+
+    /// Clears the queue down to the playing track: the played and upcoming entries go, added ones
+    /// included, and nothing follows it. Playback carries on.
+    pub fn queue_clear(&mut self) {
+        if self.queue.as_mut().is_some_and(|q| q.clear()) {
             self.save_queue();
         }
     }

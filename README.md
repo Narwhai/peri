@@ -66,7 +66,7 @@ On Linux, building needs `libxkbcommon`, `wayland` and `alsa-lib` (PipeWire work
 - A virtualised track list, so large libraries scroll smoothly.
 - A now-playing bar with cover art (embedded, else `cover.jpg`/`folder.jpg` next to the file).
 - Play/pause, previous/next, a seek bar, volume and mute, shuffle, and repeat (off/all/one).
-- **The queue** (the Queue button in the bar, or Q) lists what plays next, with the songs already played above the current one. It floats over the page, or **pin** it to dock it beside the page; a pinned queue opens at launch. Double-click a row to play it, drag a grip to reorder the upcoming songs, and × removes a row. Double-clicking a song in a list starts a new queue from it.
+- **The queue** (the Queue button in the bar, or Q) lists what plays next, with the songs already played above the current one. It floats over the page, or **pin** it to dock it beside the page; a pinned queue opens at launch. Double-click a row to play it, drag a grip to reorder the upcoming songs, and × removes a row. The trash button in its header clears the queue: the playing song keeps playing and nothing follows it. Double-clicking a song in a list starts a new queue from it.
 - Right-click a song, album or album card for **Play Next** (right after the current song) or **Play After** (at the end of the queue). A song's menu also has **Song details**.
 - Starting a new list over a queue you've edited asks first: **Replace queue** drops the upcoming songs, **Keep added songs** keeps the ones you added. **Don't ask again** remembers the answer. **Settings → Queue** sets it outright (Ask, Replace queue or Keep added songs).
 
@@ -140,7 +140,7 @@ Each view lists either **Songs** or **Albums**; switch with the toggle in the to
 - **Filter, sort and group:** these work on album properties: title, album artist, artists, genres, year, composers, label, track count, total duration, formats, folder and date added. For example, sort by album artist to keep each artist's albums together.
 - **Search:** finds albums by title or artist, or albums that contain a matching song.
 - **Album page:** click a grid card, or a list card's cover or title, to open it. It has the cover, details, Play and Shuffle, the tracks grouped by disc, and "More by" the same artist. Esc or Back returns to the list. Clicking the cover in the now-playing bar opens the playing album.
-- **Playback:** a card's play button, Play album, or double-clicking a track plays that album and then continues through the next albums in the view's order.
+- **Playback:** a card's play button, a list card's Play album, the album page's Play, or double-clicking a track on the album page queues just that album. Double-clicking a track on a list card plays its album from there and then continues through the next albums in the view's order, as double-clicking a song in a song view queues the rest of the view.
 - **Covers:** read from the first song of each album (embedded art, else `cover.jpg`/`folder.jpg`). They're shrunk to 480 px on background threads, and at most 160 are kept in memory.
 - **Saved settings:** the mode and layout save with each view. Views saved before this change load as song views.
 
