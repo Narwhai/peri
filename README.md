@@ -98,8 +98,12 @@ On Linux, building needs `libxkbcommon`, `wayland` and `alsa-lib` (PipeWire work
 
 Open **Properties** on an album page, or right-click a card and choose **Album properties…**.
 The table shows only the rows added to this album, in the order you added them. **Add property**
-lets you search for an existing property or create one by entering a name and choosing its type.
-The name and type are shared across the library, not the values.
+appends a row with the cursor in **Property**. Type to filter the dropdown. Choose an existing
+name with a click or ↑/↓ and Enter to go straight to **Value**.
+
+For a new name, press **Enter** to create a Text property and start typing its value, or **Tab**
+to choose its **Type** first. Use ↑/↓ and Enter or Tab to accept the type. Escape cancels an
+unconfirmed name. Names and types are shared across the library; values belong to the album.
 
 | Type | Example | Entry |
 | --- | --- | --- |

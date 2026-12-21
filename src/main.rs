@@ -312,6 +312,7 @@ fn scene_collab(s: &mut App) {
 }
 
 fn scene_properties(s: &mut App) {
+    use query::property::Kind;
     scene_album_page(s);
     s.open_properties(s.open_album().unwrap());
     let tags = s.properties.definitions[0].field;
@@ -322,9 +323,12 @@ fn scene_properties(s: &mut App) {
         s.add_property(s.properties.definitions[i].field);
         s.change_property(value, false);
     }
-    let rating = s.properties.define(None, "Rating", query::property::Kind::Number).unwrap();
+    let rating = s.properties.define(None, "Rating", Kind::Number).unwrap();
     s.add_property(rating);
     s.change_property("9.5", false);
+    for (name, kind) in [("Occasion", Kind::List), ("First heard", Kind::Date), ("Notes", Kind::Text)] {
+        s.properties.define(None, name, kind).unwrap();
+    }
 }
 
 /// A song table with three album properties alongside the file metadata.

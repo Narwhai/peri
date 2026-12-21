@@ -1,13 +1,14 @@
 //! The properties dialog follows the album (not its index) across scans.
 use super::{AlbumId, App, Property, TextEdit};
-use crate::properties::{Change, Field};
+use crate::properties::{Change, Definition, Field};
 use crate::query::property::Kind;
 use std::collections::BTreeMap;
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Edit {
     Table,
-    Add(Kind),
+    Add,
+    Type(Field),
     Values(Field),
     Rename(Field),
     Remove(Field),
@@ -19,6 +20,8 @@ pub struct PropertyEditor {
     pub input: TextEdit,
     choices: BTreeMap<String, String>,
     pub selected: Option<usize>,
+    /// Only a freshly created, still-empty field can change type.
+    pub fresh: Option<Field>,
     pub error: Option<String>,
 }
 
@@ -44,6 +47,7 @@ impl App {
             input: TextEdit::new(""),
             choices: BTreeMap::new(),
             selected: None,
+            fresh: None,
             error: None,
         });
     }
@@ -80,6 +84,13 @@ impl App {
         let Some(editor) = &mut self.property_editor else { return };
         editor.error = None;
         editor.selected = None;
+        // Switching between Type and Value on a new row must not discard a partially typed value.
+        if matches!(edit, Edit::Type(f) | Edit::Values(f) if Some(f) == editor.fresh) {
+            editor.input.focused = matches!(edit, Edit::Values(_));
+            editor.edit = edit;
+            return;
+        }
+        editor.fresh = None;
         editor.edit = edit;
         editor.choices.clear();
         let values = self.properties.values(&editor.album);
@@ -98,7 +109,62 @@ impl App {
         editor.input = TextEdit::new(initial);
         editor.input.anchor = 0;
         editor.input.focus = initial.len();
-        editor.input.focused = matches!(edit, Edit::Rename(_) | Edit::Values(_) | Edit::Add(_));
+        editor.input.focused = matches!(edit, Edit::Rename(_) | Edit::Values(_) | Edit::Add);
+    }
+
+    /// The same ordered, filtered list drives the dropdown and keyboard navigation.
+    pub fn property_matches(&self) -> Vec<&Definition> {
+        let Some(editor) = &self.property_editor else { return vec![] };
+        let needle = editor.input.text.trim().to_lowercase();
+        let values = self.properties.values(&editor.album);
+        self.properties
+            .definitions
+            .iter()
+            .filter(|d| !values.fields().any(|field| field == d.field) && d.name.to_lowercase().contains(&needle))
+            .collect()
+    }
+
+    pub fn named_property(&self, name: &str) -> Option<Field> {
+        let key = name.trim().to_lowercase();
+        self.properties.definitions.iter().find(|d| d.name.to_lowercase() == key).map(|d| d.field)
+    }
+
+    pub fn commit_property_name(&mut self, choose_type: bool) {
+        let Some(editor) = &self.property_editor else { return };
+        if editor.edit != Edit::Add {
+            return;
+        }
+        let highlighted = editor.selected.and_then(|i| self.property_matches().get(i).map(|d| d.field));
+        if let Some(field) = highlighted.or_else(|| self.named_property(&editor.input.text)) {
+            if self.properties.values(&editor.album).fields().any(|f| f == field) {
+                self.edit_property(Edit::Values(field));
+            } else {
+                self.add_property(field);
+            }
+            return;
+        }
+        let Some(index) = self.albums.iter().position(|a| a.id() == editor.album) else { return };
+        match self.properties.create(&editor.input.text, Kind::Text, Some(&editor.album)) {
+            Ok(field) => {
+                self.sync_properties(index);
+                self.edit_property(if choose_type { Edit::Type(field) } else { Edit::Values(field) });
+                self.property_editor.as_mut().unwrap().fresh = Some(field);
+            }
+            Err(e) => self.property_editor.as_mut().unwrap().error = Some(e.to_string()),
+        }
+    }
+
+    pub fn choose_initial_type(&mut self, kind: Kind) {
+        let Some(editor) = &self.property_editor else { return };
+        let Edit::Type(field) = editor.edit else { return };
+        if editor.fresh != Some(field) {
+            return;
+        }
+        if field.kind == kind || self.update_property(field, Change::InitialType(kind)) {
+            let field = Field { kind, ..field };
+            self.property_editor.as_mut().unwrap().fresh = Some(field);
+            self.edit_property(Edit::Values(field));
+        }
     }
 
     pub fn add_property(&mut self, field: Field) {
@@ -121,8 +187,8 @@ impl App {
     pub fn submit_property(&mut self) {
         let Some(editor) = &mut self.property_editor else { return };
         let typed = editor.input.text.trim();
-        let (existing, kind) = match editor.edit {
-            Edit::Table | Edit::Remove(_) => return,
+        let field = match editor.edit {
+            Edit::Table | Edit::Type(_) | Edit::Add | Edit::Remove(_) => return,
             Edit::Values(field) => {
                 let choice = editor.selected.and_then(|i| editor.suggestions().get(i).copied());
                 let value = choice.or_else(|| editor.choices.get(&typed.to_lowercase()).map(String::as_str)).unwrap_or(typed).to_owned();
@@ -138,18 +204,10 @@ impl App {
                 }
                 return;
             }
-            Edit::Add(kind) => {
-                if let Some(d) = self.properties.definitions.iter().find(|d| d.name.to_lowercase() == typed.to_lowercase()) {
-                    self.add_property(d.field);
-                    return;
-                }
-                (None, kind)
-            }
-            Edit::Rename(field) => (Some(field), field.kind),
+            Edit::Rename(field) => field,
         };
-        match self.properties.define(existing, typed, kind) {
+        match self.properties.define(Some(field), typed, field.kind) {
             Err(e) => editor.error = Some(e.to_string()),
-            Ok(field) if existing.is_none() => self.add_property(field),
             Ok(_) => {
                 self.edit_property(Edit::Table);
                 self.properties_changed();
@@ -161,26 +219,33 @@ impl App {
         let Some(Edit::Values(field)) = self.property_editor.as_ref().map(|e| e.edit) else { return };
         let change = if remove { Change::Remove(value) } else { Change::Set(value) };
         if self.update_property(field, change) {
+            self.property_editor.as_mut().unwrap().fresh = None;
             self.edit_property(if field.kind == Kind::List { Edit::Values(field) } else { Edit::Table });
         }
     }
 
     fn update_property(&mut self, field: Field, change: Change<'_>) -> bool {
         let Some(editor) = &mut self.property_editor else { return false };
-        let Some(album) = self.albums.iter_mut().find(|a| a.id() == editor.album) else { return false };
+        let Some(index) = self.albums.iter().position(|a| a.id() == editor.album) else { return false };
         match self.properties.change(&editor.album, field, change) {
             Err(e) => {
                 editor.error = Some(e.to_string());
                 false
             }
-            Ok(values) => {
-                for &i in &album.tracks {
-                    self.tracks[i].album_properties = values.clone();
-                }
-                album.properties = values;
-                self.properties_changed();
+            Ok(_) => {
+                self.sync_properties(index);
                 true
             }
         }
+    }
+
+    fn sync_properties(&mut self, index: usize) {
+        let album = &mut self.albums[index];
+        let values = self.properties.values(&album.id());
+        for &i in &album.tracks {
+            self.tracks[i].album_properties = values.clone();
+        }
+        album.properties = values;
+        self.properties_changed();
     }
 }

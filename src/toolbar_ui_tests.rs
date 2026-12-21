@@ -557,8 +557,9 @@ fn album_properties_can_be_defined_edited_and_queried() {
     click(&mut rt, "property-3");
     enter(&mut rt, "Melancholic");
     click(&mut rt, "property-new");
+    type_text(&mut rt, "Occasion");
+    click(&mut rt, "property-type");
     click(&mut rt, "property-kind/list");
-    enter(&mut rt, "Occasion");
     enter(&mut rt, "Travel");
     enter(&mut rt, "Morning");
     rt.key(KeyEvent { key: Key::Escape, mods: Mods::default() });
@@ -656,15 +657,104 @@ fn property_table_suggests_only_values_of_the_selected_field_and_removes_rows_pe
     assert!(rt.find("property-row-2").is_none());
     assert_eq!(rt.state.albums()[0].properties.get(season), ["Winter"]);
     click(&mut rt, "property-new");
-    click(&mut rt, "property-kind/datetime");
-    click(&mut rt, "property-input");
     type_text(&mut rt, "First heard");
-    click(&mut rt, "property-submit");
-    click(&mut rt, "property-input");
+    press(&mut rt, Key::Tab);
+    click(&mut rt, "property-kind/datetime");
     type_text(&mut rt, "invalid");
     click(&mut rt, "property-submit");
     assert!(rt.find("property-error").is_some());
     let f = rt.state.properties.definitions.last().unwrap().field;
     assert_eq!(f.kind, crate::query::property::Kind::DateTime);
     assert!(rt.state.albums()[1].properties.get(f).is_empty());
+}
+
+fn press(rt: &mut Runtime<App>, key: Key) {
+    rt.key(key.into());
+    settle(rt);
+}
+
+#[test]
+fn property_name_filters_and_advances_without_an_extra_click() {
+    let mut rt = runtime();
+    rt.update(|s, _| s.open_properties(1));
+    settle(&mut rt);
+    click(&mut rt, "property-new");
+    assert!(rt.find("property-1").is_some() && rt.find("property-2").is_some());
+    assert!(rt.find("property-submit").is_none());
+    type_text(&mut rt, "eAS");
+    assert!(rt.find("property-1").is_none() && rt.find("property-2").is_some());
+    press(&mut rt, Key::Down);
+    press(&mut rt, Key::Enter);
+    assert!(rt.find("property-menu").is_none());
+    type_text(&mut rt, "Spring");
+    press(&mut rt, Key::Enter);
+    let season = rt.state.properties.definitions[1].field;
+    assert_eq!(rt.state.albums()[1].properties.get(season), ["Spring"]);
+
+    click(&mut rt, "property-new");
+    type_text(&mut rt, "sEASON");
+    press(&mut rt, Key::Tab);
+    assert_eq!(rt.state.albums()[1].properties.fields().count(), 1);
+    assert_eq!(rt.state.properties.definitions.len(), 3);
+    assert_eq!(rt.state.albums()[1].properties.get(season), ["Spring"]);
+
+    click(&mut rt, "property-new");
+    type_text(&mut rt, "mOoD");
+    press(&mut rt, Key::Tab);
+    assert!(rt.find("property-type").is_none());
+    type_text(&mut rt, "Happy");
+    press(&mut rt, Key::Enter);
+    assert_eq!(rt.state.albums()[1].properties.get(rt.state.properties.definitions[2].field), ["Happy"]);
+}
+
+#[test]
+fn property_creation_by_enter_or_tab_and_cancellation_are_inline() {
+    use crate::query::property::Kind;
+    let mut rt = runtime();
+    rt.update(|s, _| s.open_properties(0));
+    settle(&mut rt);
+    click(&mut rt, "property-new");
+    press(&mut rt, Key::Tab);
+    assert!(rt.find("property-error").is_some());
+    type_text(&mut rt, "not/allowed");
+    press(&mut rt, Key::Enter);
+    assert!(rt.find("property-error").is_some());
+    press(&mut rt, Key::Escape);
+    assert!(rt.find("property-new").is_some());
+    assert_eq!(rt.state.properties.definitions.len(), 3);
+    assert_eq!(rt.state.albums()[0].properties.fields().count(), 0);
+
+    click(&mut rt, "property-new");
+    type_text(&mut rt, "Source");
+    press(&mut rt, Key::Enter);
+    let source = rt.state.properties.definitions[3].field;
+    assert_eq!(source.kind, Kind::Text);
+    assert!(rt.state.albums()[0].properties.fields().eq([source]));
+    type_text(&mut rt, "Vinyl");
+    press(&mut rt, Key::Enter);
+    assert_eq!(rt.state.albums()[0].properties.get(source), ["Vinyl"]);
+
+    click(&mut rt, "property-new");
+    type_text(&mut rt, "Occasion");
+    press(&mut rt, Key::Tab);
+    assert!(rt.find("property-kind/list").is_some());
+    press(&mut rt, Key::Down);
+    press(&mut rt, Key::Tab);
+    let occasion = rt.state.properties.definitions[4].field;
+    assert_eq!(occasion.kind, Kind::List);
+    type_text(&mut rt, "Travel");
+    press(&mut rt, Key::Enter);
+    assert_eq!(rt.state.albums()[0].properties.get(occasion), ["Travel"]);
+    assert!(rt.find("property-type").is_none());
+
+    click(&mut rt, "property-new");
+    type_text(&mut rt, "Score");
+    click(&mut rt, "property-next-value");
+    type_text(&mut rt, "9.5");
+    click(&mut rt, "property-type");
+    click(&mut rt, "property-kind/number");
+    press(&mut rt, Key::Enter);
+    let score = rt.state.properties.definitions[5].field;
+    assert_eq!(score.kind, Kind::Number);
+    assert_eq!(rt.state.albums()[0].properties.get(score), ["9.5"]);
 }

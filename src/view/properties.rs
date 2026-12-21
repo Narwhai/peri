@@ -5,8 +5,8 @@ use crate::album::Album;
 use crate::app::property_editor::{Edit, PropertyEditor};
 use crate::properties::{Field, TYPES};
 use crate::query::property::{Kind, Property};
-use rune::{Key, ScrollSpec};
-use rune_kit::Dialog;
+use rune::{Key, ScrollSpec, Tx};
+use rune_kit::{Dialog, Placement, popover};
 
 const NAME: f32 = 158.0;
 const TYPE: f32 = 86.0;
@@ -28,7 +28,7 @@ pub(super) fn dialog(s: &App, p: &Palette, kit: &Kit, layer: &mut Vec<El>, heigh
 
 fn table(s: &App, editor: &PropertyEditor, album: &Album, p: &Palette, kit: &Kit, height: f32) -> El {
     let mut rows = col().key("property-list").w_full().max_h((height - 180.0).clamp(235.0, 470.0)).scroll(ScrollSpec { stick_bottom: false });
-    if album.properties.fields().next().is_none() {
+    if album.properties.fields().next().is_none() && editor.edit != Edit::Add {
         rows = rows.child(toolbar::hint("No properties on this album yet.", p));
     } else {
         rows = rows.child(
@@ -48,7 +48,7 @@ fn table(s: &App, editor: &PropertyEditor, album: &Album, p: &Palette, kit: &Kit
         }
     }
     rows = match editor.edit {
-        Edit::Add(kind) => rows.child(add_row(s, editor, album, kind, p, kit)),
+        Edit::Add => rows.child(add_row(s, editor, p, kit)),
         Edit::Rename(_) => rows.child(
             col()
                 .gap(6.0)
@@ -66,7 +66,8 @@ fn table(s: &App, editor: &PropertyEditor, album: &Album, p: &Palette, kit: &Kit
                 ),
         ),
         _ => rows.child(toolbar::menu_row("property-new", &icons::PLUS, "Add property", p).mt(6.0).on_press_tx(|s: &mut App, tx| {
-            s.edit_property(Edit::Add(Kind::Text));
+            s.edit_property(Edit::Add);
+            tx.focus("property-input", true);
             tx.scroll_into_view_in("property-list", "add-row");
         })),
     };
@@ -75,6 +76,11 @@ fn table(s: &App, editor: &PropertyEditor, album: &Album, p: &Palette, kit: &Kit
         .w_full()
         .child(text(format!("{}  ·  {}", album.title, album.artist_name())).font(TITLE).color(p.tx2).truncate())
         .child(rows)
+        .children(match editor.edit {
+            Edit::Add if editor.error.is_none() => name_menu(s, editor, p, kit),
+            Edit::Type(f) => Some(type_menu(editor, f, p, kit)),
+            _ => None,
+        })
         .children(editor.error.as_ref().map(|e| text(e.clone()).key("property-error").font(SMALL).color(p.red).wrap()))
 }
 
@@ -118,14 +124,17 @@ fn property_row(s: &App, editor: &PropertyEditor, album: &Album, f: Field, p: &P
         let options = editor.suggestions();
         if !options.is_empty() {
             cell = cell.child(
-                row()
-                    .gap(4.0)
-                    .flex_wrap()
-                    .children(options.into_iter().enumerate().map(|(i, v)| chip(i, v, false, editor.selected == Some(i), p))),
+                row().gap(4.0).flex_wrap().children(options.into_iter().enumerate().map(|(i, v)| chip(i, v, false, editor.selected == Some(i), p))),
             );
         }
     } else {
-        let value = if values.is_empty() { "Empty".to_owned() } else { values.join(", ") };
+        let value = if editor.edit == Edit::Type(f) && !editor.input.text.is_empty() {
+            editor.input.text.clone()
+        } else if values.is_empty() {
+            "Empty".to_owned()
+        } else {
+            values.join(", ")
+        };
         cell = cell.child(
             row()
                 .key(format!("property-value-{}", f.id))
@@ -155,7 +164,14 @@ fn property_row(s: &App, editor: &PropertyEditor, album: &Album, f: Field, p: &P
         .py(5.0)
         .center_y()
         .child(title)
-        .child(text(f.type_label()).font(SMALL).color(p.tx3).w(TYPE))
+        .child(if editor.fresh == Some(f) {
+            type_cell(f.type_label(), p).on_press_tx(move |s: &mut App, tx| {
+                s.edit_property(Edit::Type(f));
+                tx.focus("property-type", true);
+            })
+        } else {
+            text(f.type_label()).font(SMALL).color(p.tx3).w(TYPE)
+        })
         .child(cell)
         .child(remove);
     let mut body = col().key(format!("property-row-{}", f.id)).w_full().child(line);
@@ -182,77 +198,156 @@ fn property_row(s: &App, editor: &PropertyEditor, album: &Album, f: Field, p: &P
     body.child(el().w_full().h(1.0).fill(p.ui.alpha(0.6)))
 }
 
-fn add_row(s: &App, editor: &PropertyEditor, album: &Album, kind: Kind, p: &Palette, kit: &Kit) -> El {
-    let needle = editor.input.text.trim().to_lowercase();
-    let exact = s.properties.definitions.iter().any(|d| d.name.to_lowercase() == needle);
-    let mut body = col().key("add-row").gap(6.0).py(8.0).child(
-        row()
-            .gap(6.0)
-            .center_y()
-            .child(input(editor, "Find or create a property…", if exact { "Use" } else { "Create" }, kit, p).grow(1.0).shrink())
-            .child(cancel(p)),
-    );
-    if !exact {
-        let options = TYPES.map(|(id, label, _)| (id, label));
-        let current = TYPES.iter().find(|x| x.2 == kind).unwrap().0;
-        body = body.child(row().gap(8.0).center_y().child(text("New type").font(SMALL).color(p.tx3)).child(toolbar::segmented(
-            "property-kind",
-            &options,
-            current,
-            p,
-            |s, id| {
-                if let Some(e) = &mut s.property_editor
-                    && let Some(t) = TYPES.iter().find(|t| t.0 == id)
-                {
-                    e.edit = Edit::Add(t.2);
-                    e.input.focused = true;
-                }
-            },
-        )));
-    }
-    let mut count = 0;
-    for d in &s.properties.definitions {
-        let f = d.field;
-        if album.properties.fields().any(|field| field == f) || !d.name.to_lowercase().contains(&needle) {
-            continue;
-        }
-        if count == 0 {
-            body = body.child(text("Existing properties").font(SMALL).color(p.tx3).mt(4.0));
-        }
-        count += 1;
-        let add = row()
-            .key(format!("property-{}", f.id))
-            .grow(1.0)
-            .shrink()
-            .gap(10.0)
-            .h(28.0)
-            .px(8.0)
-            .radius(4.0)
-            .center_y()
-            .role("button")
-            .focusable(true)
-            .label(d.name.clone())
-            .cursor(Cursor::Pointer)
-            .hover(p.ui.alpha(0.5))
-            .on_press_tx(move |s: &mut App, tx| {
-                s.add_property(f);
-                tx.scroll_into_view_in("property-list", "property-input");
-            })
-            .child(icon(&icons::PLUS, 13.0).color(p.accent))
-            .child(text(d.name.clone()).font(TITLE).color(p.tx).truncate().shrink().grow(1.0))
-            .child(text(f.type_label()).font(SMALL).color(p.tx3));
-        body = body.child(
-            row().gap(6.0).center_y().child(add).child(
-                toolbar::small_icon_button(format!("property-edit-{}", f.id), &icons::EDIT, "Manage property", p)
-                    .on_press(move |s: &mut App| s.edit_property(Edit::Rename(f))),
-            ),
-        );
-    }
-    body
+fn advance(s: &mut App, tx: &mut Tx, choose_type: bool) {
+    s.commit_property_name(choose_type);
+    let key = if matches!(s.property_editor.as_ref().map(|e| e.edit), Some(Edit::Type(_))) { "property-type" } else { "property-input" };
+    tx.focus(key, true);
+    tx.scroll_into_view_in("property-list", key);
 }
 
-fn input(editor: &PropertyEditor, placeholder: &'static str, action: &'static str, kit: &Kit, p: &Palette) -> El {
-    let field = TextInput::new(&editor.input)
+fn add_row(s: &App, editor: &PropertyEditor, p: &Palette, kit: &Kit) -> El {
+    let highlighted = editor.selected.and_then(|i| s.property_matches().get(i).map(|d| d.field));
+    let kind = if let Some(field) = highlighted.or_else(|| s.named_property(&editor.input.text)) {
+        text(field.type_label()).font(SMALL).color(p.tx3).w(TYPE)
+    } else {
+        type_cell("Text", p).on_press_tx(|s: &mut App, tx| advance(s, tx, true))
+    };
+    row()
+        .key("add-row")
+        .gap(10.0)
+        .px(8.0)
+        .py(5.0)
+        .center_y()
+        .child(row().w(NAME).child(text_field(editor, "Property name", kit)))
+        .child(kind)
+        .child(
+            row()
+                .key("property-next-value")
+                .grow(1.0)
+                .py(6.0)
+                .px(6.0)
+                .radius(4.0)
+                .hover(p.ui.alpha(0.45))
+                .cursor(Cursor::Pointer)
+                .on_press_tx(|s: &mut App, tx| advance(s, tx, false))
+                .child(text("Empty").font(BODY).color(p.tx3)),
+        )
+        .child(cancel(p))
+}
+
+fn menu(rows: El, anchor: &str, width: f32, kit: &Kit) -> El {
+    let body = col().key("property-menu").w(width).max_h(228.0).min_h(0.0).padding(4.0).child(popover::fit_scroll(rows));
+    popover::anchored(kit, popover::raised(kit, body, 8.0), anchor, Placement::BottomStart, 4.0)
+}
+
+fn option(key: String, label: &str, selected: bool, p: &Palette) -> El {
+    let mut item = row()
+        .key(key)
+        .grow(1.0)
+        .shrink()
+        .gap(8.0)
+        .h(30.0)
+        .px(8.0)
+        .radius(4.0)
+        .center_y()
+        .role("option")
+        .label(label.to_owned())
+        .cursor(Cursor::Pointer)
+        .hover(p.ui.alpha(0.5))
+        .child(text(label.to_owned()).font(TITLE).color(p.tx).truncate().shrink().grow(1.0));
+    if selected {
+        item = item.fill(p.selected.alpha(0.14));
+    }
+    item
+}
+
+fn name_menu(s: &App, editor: &PropertyEditor, p: &Palette, kit: &Kit) -> Option<El> {
+    let matches = s.property_matches();
+    let typed = editor.input.text.trim();
+    let mut rows = col().w_full();
+    let create = !typed.is_empty() && s.named_property(typed).is_none();
+    if matches.is_empty() && !create {
+        return None;
+    }
+    if create {
+        rows = rows.child(
+            option("property-create".into(), &format!("+  Create “{typed}”"), editor.selected.is_none(), p)
+                .child(text("Tab for type").font(SMALL).color(p.tx3))
+                .on_press_tx(|s: &mut App, tx| {
+                    if let Some(e) = &mut s.property_editor {
+                        e.selected = None;
+                    }
+                    advance(s, tx, false);
+                }),
+        );
+    }
+    for (i, d) in matches.into_iter().enumerate() {
+        let f = d.field;
+        let add = option(format!("property-{}", f.id), &d.name, editor.selected == Some(i), p)
+            .child(text(f.type_label()).font(SMALL).color(p.tx3))
+            .on_press_tx(move |s: &mut App, tx| {
+                s.add_property(f);
+                tx.focus("property-input", true);
+                tx.scroll_into_view_in("property-list", "property-input");
+            });
+        rows = rows.child(row().gap(4.0).center_y().child(add).child(
+            toolbar::small_icon_button(format!("property-edit-{}", f.id), &icons::EDIT, "Manage property", p).on_press_tx(move |s: &mut App, tx| {
+                s.edit_property(Edit::Rename(f));
+                tx.scroll_into_view_in("property-list", "property-delete");
+            }),
+        ));
+    }
+    Some(menu(rows, "property-input", 264.0, kit))
+}
+
+fn type_cell(label: &'static str, p: &Palette) -> El {
+    row()
+        .key("property-type")
+        .w(TYPE)
+        .h(30.0)
+        .radius(4.0)
+        .center_y()
+        .cursor(Cursor::Pointer)
+        .hover(p.ui.alpha(0.5))
+        .role("button")
+        .focusable(true)
+        .label(format!("Property type: {label}"))
+        .on_key(|s: &mut App, ev, tx| {
+            let Some(e) = &mut s.property_editor else { return false };
+            let Edit::Type(field) = e.edit else { return false };
+            let index = type_index(e, field);
+            match ev.key {
+                Key::Up => e.selected = Some((index + TYPES.len() - 1) % TYPES.len()),
+                Key::Down => e.selected = Some((index + 1) % TYPES.len()),
+                Key::Enter | Key::Tab | Key::Escape => {
+                    s.choose_initial_type(if ev.key == Key::Escape { field.kind } else { TYPES[index].2 });
+                    tx.focus("property-input", true);
+                }
+                _ => return false,
+            }
+            true
+        })
+        .child(text(label).font(SMALL).color(p.tx2).grow(1.0))
+        .child(icon(&icons::EXPAND, 12.0).color(p.tx3))
+}
+
+fn type_index(e: &PropertyEditor, f: Field) -> usize {
+    e.selected.unwrap_or_else(|| TYPES.iter().position(|t| t.2 == f.kind).unwrap())
+}
+
+fn type_menu(editor: &PropertyEditor, f: Field, p: &Palette, kit: &Kit) -> El {
+    let selected = type_index(editor, f);
+    let rows = col().w_full().children(TYPES.into_iter().enumerate().map(|(i, (id, label, kind))| {
+        option(format!("property-kind/{id}"), label, selected == i, p).on_press_tx(move |s: &mut App, tx| {
+            s.choose_initial_type(kind);
+            tx.focus("property-input", true);
+        })
+    }));
+    menu(rows, "property-type", 146.0, kit)
+}
+
+fn text_field(editor: &PropertyEditor, placeholder: &'static str, kit: &Kit) -> El {
+    TextInput::new(&editor.input)
         .label(placeholder)
         .placeholder(placeholder)
         .width(None)
@@ -263,27 +358,51 @@ fn input(editor: &PropertyEditor, placeholder: &'static str, action: &'static st
                 e.error = None;
             }
         })
-        .on_key(|s: &mut App, ev, _| {
-            let Some(e) = &mut s.property_editor else { return false };
-            let len = e.suggestions().len();
-            if len == 0 {
+        .on_key(|s: &mut App, ev, tx| {
+            let Some(e) = &s.property_editor else { return false };
+            if e.input.preedit().is_some() {
                 return false;
             }
+            let adding = e.edit == Edit::Add;
             match ev.key {
-                Key::Down => e.selected = Some(e.selected.map_or(0, |i| (i + 1) % len)),
-                Key::Up => e.selected = Some(e.selected.map_or(len - 1, |i| (i + len - 1) % len)),
+                Key::Escape if adding => s.edit_property(Edit::Table),
+                Key::Tab if adding && !ev.mods.shift => advance(s, tx, true),
+                Key::Up | Key::Down => {
+                    let names = adding.then(|| s.property_matches());
+                    let len = names.as_ref().map_or_else(|| e.suggestions().len(), Vec::len);
+                    if len == 0 {
+                        return false;
+                    }
+                    let index = if ev.key == Key::Down {
+                        e.selected.map_or(0, |i| (i + 1) % len)
+                    } else {
+                        e.selected.map_or(len - 1, |i| (i + len - 1) % len)
+                    };
+                    if let Some(names) = names {
+                        tx.scroll_into_view(format!("property-{}", names[index].field.id));
+                    }
+                    s.property_editor.as_mut().unwrap().selected = Some(index);
+                }
                 _ => return false,
             }
             true
         })
         .on_submit(|s: &mut App, tx| {
-            s.submit_property();
-            tx.scroll_into_view_in("property-list", "property-input");
+            if s.property_editor.as_ref().is_some_and(|e| e.edit == Edit::Add) {
+                advance(s, tx, false);
+            } else {
+                s.submit_property();
+                tx.scroll_into_view_in("property-list", "property-input");
+            }
         })
         .build(kit)
         .key("property-input")
         .grow(1.0)
-        .shrink();
+        .shrink()
+}
+
+fn input(editor: &PropertyEditor, placeholder: &'static str, action: &'static str, kit: &Kit, p: &Palette) -> El {
+    let field = text_field(editor, placeholder, kit);
     let submit = row()
         .key("property-submit")
         .px(12.0)

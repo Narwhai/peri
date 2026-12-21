@@ -66,6 +66,8 @@ impl Field {
 
 pub enum Change<'a> {
     AddRow,
+    /// Only during the initial edit of a newly created row, before it can be used by a view.
+    InitialType(Kind),
     RemoveRow,
     Set(&'a str),
     Remove(&'a str),
@@ -242,8 +244,7 @@ impl Properties {
         self.db.as_mut().ok_or_else(|| "Album properties unavailable".into())
     }
 
-    /// Create or rename a definition. Its type never changes under a saved query.
-    pub fn define(&mut self, existing: Option<Field>, name: &str, kind: Kind) -> Result<Field, Error> {
+    fn checked_name<'a>(&self, existing: Option<Field>, name: &'a str) -> Result<&'a str, Error> {
         let name = clean(name, 40)?;
         if name.contains('/') {
             return Err("Property names cannot contain “/”.".into());
@@ -254,21 +255,37 @@ impl Properties {
         {
             return Err("That property name is already taken.".into());
         }
-        if let Some(field) = existing {
-            if self.db()?.execute("UPDATE properties SET name=?, name_key=? WHERE id=?", params![name, key, field.id])? == 0 {
-                return Err("Property no longer exists.".into());
-            }
-            let def = self.definitions.iter_mut().find(|d| d.field == field).ok_or("Unknown property")?;
-            def.name = name.to_owned();
-            Ok(field)
-        } else {
-            let db = self.db()?;
-            let code = TYPES.iter().find(|t| t.2 == kind).ok_or("Unsupported property type")?.0;
-            db.execute("INSERT INTO properties(name, name_key, kind) VALUES (?,?,?)", params![name, key, code])?;
-            let field = Field { id: db.last_insert_rowid(), kind };
-            self.definitions.push(Definition { field, name: name.to_owned() });
-            Ok(field)
+        Ok(name)
+    }
+
+    /// Create or rename a definition. Its type never changes under a saved query.
+    pub fn define(&mut self, existing: Option<Field>, name: &str, kind: Kind) -> Result<Field, Error> {
+        let Some(field) = existing else { return self.create(name, kind, None) };
+        let name = self.checked_name(existing, name)?;
+        if self.db()?.execute("UPDATE properties SET name=?, name_key=? WHERE id=?", params![name, name.to_lowercase(), field.id])? == 0 {
+            return Err("Property no longer exists.".into());
         }
+        let def = self.definitions.iter_mut().find(|d| d.field == field).ok_or("Unknown property")?;
+        def.name = name.to_owned();
+        Ok(field)
+    }
+
+    /// A new name and its first empty album row are one edit, even if the user closes before entering a value.
+    pub fn create(&mut self, name: &str, kind: Kind, album: Option<&AlbumId>) -> Result<Field, Error> {
+        let name = self.checked_name(None, name)?;
+        let code = TYPES.iter().find(|t| t.2 == kind).ok_or("Unsupported property type")?.0;
+        let tx = self.db()?.transaction()?;
+        tx.execute("INSERT INTO properties(name, name_key, kind) VALUES (?,?,?)", params![name, name.to_lowercase(), code])?;
+        let field = Field { id: tx.last_insert_rowid(), kind };
+        if let Some(album) = album {
+            tx.execute("INSERT INTO album_fields(album,property) VALUES (?,?)", params![serde_json::to_string(album)?, field.id])?;
+        }
+        tx.commit()?;
+        self.definitions.push(Definition { field, name: name.to_owned() });
+        if let Some(album) = album {
+            Arc::make_mut(self.albums.entry(album.clone()).or_default()).0.push((field, Vec::new()));
+        }
+        Ok(field)
     }
 
     /// Never remove assignments, even for albums not in the current scan.
@@ -297,6 +314,20 @@ impl Properties {
         }
         match change {
             Change::AddRow => (),
+            Change::InitialType(kind) => {
+                let code = TYPES.iter().find(|t| t.2 == kind).ok_or("Unsupported property type")?.0;
+                // A second window may have assigned or populated the field in the meantime.
+                let changed = tx.execute(
+                    "UPDATE properties SET kind=?3 WHERE id=?2
+                     AND EXISTS (SELECT 1 FROM album_fields WHERE property=?2 AND album=?1)
+                     AND NOT EXISTS (SELECT 1 FROM album_fields WHERE property=?2 AND album<>?1)
+                     AND NOT EXISTS (SELECT 1 FROM album_properties WHERE property=?2)",
+                    params![id, field.id, code],
+                )?;
+                if changed == 0 {
+                    return Err("This property is already in use.".into());
+                }
+            }
             Change::RemoveRow => {
                 tx.execute(clear, pair)?;
                 tx.execute("DELETE FROM album_fields WHERE album=? AND property=?", pair)?;
@@ -323,12 +354,19 @@ impl Properties {
             .query_map(pair, |r| r.get::<_, String>(0))?
             .collect::<rusqlite::Result<Vec<_>>>()?;
         tx.commit()?;
+        let field = if let Change::InitialType(kind) = change {
+            let def = self.definitions.iter_mut().find(|d| d.field == field).expect("checked above");
+            def.field.kind = kind;
+            def.field
+        } else {
+            field
+        };
         let values = self.albums.entry(album.clone()).or_default();
         let rows = &mut Arc::make_mut(values).0;
         if matches!(change, Change::RemoveRow) {
             rows.retain(|r| r.0 != field);
-        } else if let Some(row) = rows.iter_mut().find(|r| r.0 == field) {
-            row.1 = items;
+        } else if let Some(row) = rows.iter_mut().find(|r| r.0.id == field.id) {
+            *row = (field, items);
         } else {
             rows.push((field, items));
         }
@@ -493,6 +531,30 @@ mod tests {
         assert_eq!(props.values(&album).get(season), ["Winter"]);
         let saved: String = props.db().unwrap().query_row("SELECT value FROM album_properties", [], |r| r.get(0)).unwrap();
         assert_eq!(saved, "Winter");
+    }
+
+    #[test]
+    fn inline_creation_is_atomic_and_cannot_retype_a_populated_or_shared_row() {
+        let (mut props, _) = Properties::load(None).unwrap();
+        let albums = crate::album::build(&crate::demo_tracks());
+        let id = albums[0].id();
+        props.db().unwrap().execute_batch("CREATE TRIGGER fail BEFORE INSERT ON album_fields BEGIN SELECT RAISE(ABORT,'test'); END;").unwrap();
+        assert!(props.create("Occasion", Kind::Text, Some(&id)).is_err());
+        assert_eq!(props.definitions.len(), 3);
+        assert_eq!(props.values(&id).fields().count(), 0);
+        props.db().unwrap().execute_batch("DROP TRIGGER fail").unwrap();
+        let field = props.create("Occasion", Kind::Text, Some(&id)).unwrap();
+        props.change(&id, field, Change::InitialType(Kind::List)).unwrap();
+        let list = Field { kind: Kind::List, ..field };
+        assert!(props.values(&id).fields().eq([list]));
+        let saved: String = props.db().unwrap().query_row("SELECT kind FROM properties WHERE id=?", [field.id], |r| r.get(0)).unwrap();
+        assert_eq!(saved, "list");
+        props.change(&id, list, Change::Set("Travel")).unwrap();
+        assert!(props.change(&id, list, Change::InitialType(Kind::Number)).is_err());
+        assert_eq!(props.values(&id).get(list), ["Travel"]);
+        props.change(&id, list, Change::Remove("Travel")).unwrap();
+        props.change(&albums[1].id(), list, Change::AddRow).unwrap();
+        assert!(props.change(&id, list, Change::InitialType(Kind::Text)).is_err());
     }
 
     #[test]
