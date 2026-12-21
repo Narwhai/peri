@@ -266,8 +266,12 @@ mod tests {
         s.change_property("Rain", false);
         let view = s.views.active_mut();
         view.set_mode(Mode::Albums);
+        view.columns.push(Property::Custom(field));
+        view.widths.insert(Property::Custom(field), 132.0);
         view.sorts.push(Sort { property: Property::Custom(tags), direction: Direction::Asc });
         view.filter.children.push(Node::Condition(Condition { property: Property::Custom(field), op: Operator::Is, value: "Rain".into() }));
+        s.views.page_columns.push(Property::Custom(tags));
+        s.views.page_widths.insert(Property::Custom(tags), 215.0);
         s.views_changed();
         assert_eq!(s.shown_albums, [1]);
         s.properties.define(Some(field), "Forecast", false).unwrap();
@@ -285,6 +289,10 @@ mod tests {
         tracks.push(other_year);
         next.set_library(tracks, false);
         assert_eq!(next.properties.label(Property::Custom(field)), "Forecast");
+        assert!(next.shown_columns().contains(&Property::Custom(field)));
+        assert_eq!(next.shown_widths()[&Property::Custom(field)], 132.0);
+        assert!(next.views.page_columns.contains(&Property::Custom(tags)));
+        assert_eq!(next.views.page_widths[&Property::Custom(tags)], 215.0);
         assert_eq!(next.shown_albums.len(), 1);
         let album = &next.albums()[next.shown_albums[0]];
         assert_eq!(album.id(), id);
@@ -313,7 +321,18 @@ mod tests {
         s.delete_unused_property();
         assert!(s.property_editor.as_ref().unwrap().error.as_ref().unwrap().contains("view"));
         s.views.active_mut().filter.children.clear();
+        let p = Property::Custom(tags);
+        s.views.active_mut().columns.push(p);
         s.delete_unused_property();
+        assert!(s.properties.definitions.iter().any(|d| d.field == tags));
+        s.views.active_mut().columns.pop();
+        s.views.page_columns.push(p);
+        s.delete_unused_property();
+        assert!(s.properties.definitions.iter().any(|d| d.field == tags));
+        s.views.page_columns.pop();
+        s.views.page_widths.insert(p, 120.0);
+        s.delete_unused_property();
+        assert!(!s.views.page_widths.contains_key(&p));
         assert!(!s.properties.definitions.iter().any(|d| d.field == tags));
         assert_ne!(s.properties.define(None, "Tags", true).unwrap(), tags);
     }

@@ -45,17 +45,29 @@ impl App {
         let Some(editor) = &mut self.property_editor else { return };
         let Edit::Rename(field) = editor.edit else { return };
         let p = Property::Custom(field);
+        if self.views.page_columns.contains(&p) {
+            editor.error = Some("Remove this column from album and artist pages first.".into());
+            return;
+        }
         if let Some(view) = self
             .views
             .list
             .iter()
-            .find(|v| v.filter.uses(p) || v.sorts.iter().any(|s| s.property == p) || v.group_by.is_some_and(|g| g.property == p))
+            .find(|v| v.columns.contains(&p) || v.filter.uses(p) || v.sorts.iter().any(|s| s.property == p) || v.group_by.is_some_and(|g| g.property == p))
         {
             editor.error = Some(format!("This property is used in the view “{}”.", view.name));
             return;
         }
         match self.properties.delete_unused(field) {
-            Ok(()) => self.select_first_property(),
+            Ok(()) => {
+                // Hidden columns keep their manual widths until the definition is deleted.
+                self.views.page_widths.remove(&p);
+                for view in &mut self.views.list {
+                    view.widths.remove(&p);
+                }
+                self.save_views();
+                self.select_first_property();
+            }
             Err(e) => editor.error = Some(e.to_string()),
         }
     }
@@ -74,6 +86,12 @@ impl App {
         }
     }
 
+    fn properties_changed(&mut self) {
+        // The measured widths depend on the property names as well as the cell contents.
+        self.column_fits.get_mut().clear();
+        self.refilter();
+    }
+
     pub fn submit_property(&mut self) {
         let Some(editor) = &mut self.property_editor else { return };
         let (existing, multiple) = match editor.edit {
@@ -90,7 +108,7 @@ impl App {
             Err(e) => editor.error = Some(e.to_string()),
             Ok(field) => {
                 self.edit_property(Edit::Values(field));
-                self.refilter();
+                self.properties_changed();
             }
         }
     }
@@ -109,7 +127,7 @@ impl App {
                 editor.error = None;
                 editor.choices = self.properties.choices(field);
                 editor.input.clear();
-                self.refilter();
+                self.properties_changed();
             }
         }
     }

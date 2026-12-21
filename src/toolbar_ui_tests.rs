@@ -578,3 +578,40 @@ fn album_properties_can_be_defined_edited_and_queried() {
     click(&mut rt, "mode/songs");
     assert_eq!(rt.state.filtered, rt.state.albums()[1].tracks, "the songs inherit their album's properties");
 }
+
+#[test]
+fn song_views_sort_group_and_search_by_user_defined_album_columns() {
+    use crate::app::property_editor::Edit;
+    let mut rt = runtime();
+    rt.update(|s, _| {
+        let field = s.properties.define(None, "Occasion", false).unwrap();
+        for (album, value) in [("Get Up", "Travel"), ("Spaces", "Morning")] {
+            s.open_properties(s.albums().iter().position(|a| a.title == album).unwrap());
+            s.edit_property(Edit::Values(field));
+            s.change_property(value, false);
+        }
+        s.property_editor = None;
+    });
+    settle(&mut rt);
+    click(&mut rt, "columns");
+    click(&mut rt, "column-custom-4");
+    let close = |rt: &mut Runtime<App>| {
+        rt.key(KeyEvent { key: Key::Escape, mods: Mods::default() });
+        settle(rt);
+    };
+    close(&mut rt);
+    click(&mut rt, "sort");
+    click(&mut rt, "add-sort");
+    choose(&mut rt, "sort0-prop", "Occasion");
+    assert_eq!(titles(&rt)[0], "An Aborted Beginning");
+    click(&mut rt, "sort0-dir");
+    assert_eq!(titles(&rt)[0], "New Jeans");
+    close(&mut rt);
+    click(&mut rt, "group");
+    click(&mut rt, "add-group");
+    choose(&mut rt, "group-prop", "Occasion");
+    assert_eq!(rt.state.sections.iter().map(|g| (g.title.as_str(), g.items.len())).collect::<Vec<_>>(), [("Morning", 4), ("Travel", 4), ("No occasion", 5)]);
+    close(&mut rt);
+    search_view(&mut rt, "travel");
+    assert_eq!(titles(&rt), ["New Jeans", "Super Shy", "ETA", "Cool With You"]);
+}

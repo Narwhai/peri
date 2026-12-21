@@ -635,7 +635,7 @@ fn song_table(s: &App, key: &str, rows: Vec<(usize, Vec<Option<table::Pill>>)>, 
     let listed: Vec<usize> = rows.iter().map(|(i, _)| *i).collect();
     let fits = s.column_fits(key, &listed, &s.views.page_columns);
     let columns = table::Columns { shown: &s.views.page_columns, widths: &s.views.page_widths, fits: &fits, pills, covers: false };
-    let mut body = col().child(table::header(&format!("{key}-header"), "", columns, 8.0, p));
+    let mut body = col().child(table::header(s, &format!("{key}-header"), "", columns, 8.0, p));
     for (n, (i, pills)) in rows.into_iter().enumerate() {
         body = body.child(song_line(s, key, i, list, pills, !n.is_multiple_of(2), columns, p));
     }

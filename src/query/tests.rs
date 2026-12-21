@@ -211,3 +211,20 @@ fn views_saved_without_the_covers_setting_show_covers_and_it_round_trips() {
     let back: View = serde_json::from_str(&serde_json::to_string(&off).expect("serializes")).expect("parses");
     assert!(!back.covers);
 }
+
+#[test]
+fn custom_column_widths_round_trip_alongside_legacy_width_maps() {
+    let mut views = Views::default();
+    views.active_mut().widths.insert(Property::Artist, 176.0);
+    let json = serde_json::to_value(&views).unwrap();
+    assert_eq!(json["list"][0]["widths"]["artist"], 176.0);
+    assert_eq!(serde_json::from_value::<Views>(json).unwrap(), views);
+    let field = Property::Custom(crate::properties::Field { id: 7, multiple: true });
+    views.active_mut().columns.push(field);
+    views.active_mut().widths.insert(field, 123.0);
+    views.page_columns.push(field);
+    views.page_widths.insert(field, 231.0);
+    let mut store = Store::memory();
+    store.save(&views).unwrap();
+    assert_eq!(store.load(), views);
+}

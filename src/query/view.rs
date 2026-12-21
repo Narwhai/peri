@@ -76,7 +76,7 @@ pub struct View {
     #[serde(default = "default_columns")]
     pub columns: Vec<Property>,
     /// Widths the user dragged columns to; the rest size themselves.
-    #[serde(default)]
+    #[serde(default, with = "saved_widths")]
     pub widths: Widths,
     /// Album grids: the cover width cards aim for, in points; `None` follows
     /// `Views::card_size`.
@@ -104,6 +104,34 @@ pub fn clamp_card_size(size: f32) -> f32 {
 
 /// Column widths set by dragging, in points, by property.
 pub type Widths = std::collections::BTreeMap<Property, f32>;
+
+/// JSON object keys must be strings. Keep the original object format for built-in
+/// columns, but save pairs when a key includes a custom field's id and cardinality.
+pub(super) mod saved_widths {
+    use super::{Property, Widths};
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    pub fn serialize<S: Serializer>(widths: &Widths, s: S) -> Result<S::Ok, S::Error> {
+        if widths.keys().any(|c| matches!(c, Property::Custom(_))) {
+            s.collect_seq(widths.iter())
+        } else {
+            widths.serialize(s)
+        }
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Widths, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(untagged)]
+        enum Saved {
+            Named(Widths),
+            Pairs(Vec<(Property, f32)>),
+        }
+        Ok(match Saved::deserialize(d)? {
+            Saved::Named(widths) => widths,
+            Saved::Pairs(pairs) => pairs.into_iter().collect(),
+        })
+    }
+}
 
 /// What a new view's song tables show after the title.
 pub fn default_columns() -> Vec<Property> {

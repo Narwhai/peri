@@ -318,6 +318,29 @@ fn scene_properties(s: &mut App) {
     s.change_property("Favorites", false);
 }
 
+/// A song table with three album properties alongside the file metadata.
+fn scene_property_columns(s: &mut App) {
+    scene_library(s);
+    let fields: Vec<_> = s.properties.definitions.iter().map(|d| d.field).collect();
+    for (a, values) in [
+        ["Live", "Autumn", "Intimate"],
+        ["Favorites", "Spring", "Calm"],
+        ["On repeat", "Summer", "Upbeat"],
+        ["Favorites", "Winter", "Melancholic"],
+    ].into_iter().enumerate() {
+        s.open_properties(a);
+        for (&field, value) in fields.iter().zip(values) {
+            s.edit_property(app::property_editor::Edit::Values(field));
+            s.change_property(value, false);
+        }
+    }
+    s.property_editor = None;
+    let view = s.views.active_mut();
+    view.columns = vec![Property::Artist, Property::Album];
+    view.columns.extend(fields.into_iter().map(Property::Custom));
+    s.views_changed();
+}
+
 fn scene_album_page(s: &mut App) {
     album_view(s, Layout::Grid);
     let a = s.albums().iter().position(|a| a.title == "Day of Radiance").expect("demo has Day of Radiance");
@@ -420,6 +443,7 @@ fn main() {
             ("album-list", scene_album_list),
             ("album", scene_album_page),
             ("properties", scene_properties),
+            ("property-columns", scene_property_columns),
             ("artist", scene_artist),
             ("credits", scene_credits),
             ("related", scene_related),

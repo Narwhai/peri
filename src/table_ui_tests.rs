@@ -37,6 +37,13 @@ fn click(rt: &mut Runtime<App>, key: &str) {
     settle(rt);
 }
 
+/// Personal properties make the number of options above any built-in column variable.
+fn toggle_column(rt: &mut Runtime<App>, key: &str) {
+    rt.update(|_, tx| tx.scroll_into_view_in("column-scroll", key.to_string()));
+    settle(rt);
+    click(rt, key);
+}
+
 fn key(rt: &mut Runtime<App>, key: Key) {
     rt.key(KeyEvent { key, mods: Mods::default() });
     settle(rt);
@@ -63,8 +70,8 @@ fn columns_show_and_hide_from_the_popover_and_save_with_the_view() {
     assert!(cell(&rt, &dance, "col-producer").is_none(), "Producer is hidden by default");
     click(&mut rt, "columns");
     assert_eq!(rt.state.panel, Some(Panel::Columns));
-    click(&mut rt, "column-producer");
-    click(&mut rt, "column-album");
+    toggle_column(&mut rt, "column-producer");
+    toggle_column(&mut rt, "column-album");
     assert_eq!(rt.state.views.active().columns, [Property::Artist, Property::Duration, Property::Producer]);
     assert_eq!(cell(&rt, &dance, "col-producer").as_deref(), Some("Brian Eno"));
     assert!(cell(&rt, &dance, "col-album").is_none());
@@ -79,8 +86,8 @@ fn columns_show_and_hide_from_the_popover_and_save_with_the_view() {
 fn dragging_a_column_grip_across_rows_reorders_and_escape_cancels() {
     let mut rt = runtime();
     click(&mut rt, "columns");
-    click(&mut rt, "column-producer");
-    click(&mut rt, "column-album");
+    toggle_column(&mut rt, "column-producer");
+    toggle_column(&mut rt, "column-album");
     assert_eq!(rt.state.views.active().columns, [Property::Artist, Property::Duration, Property::Producer]);
     // Producer, the last shown column, dragged up past both others.
     drag_vertical(&mut rt, "column-producer-handle", -64.0);
@@ -179,7 +186,7 @@ fn album_pages_use_their_own_columns() {
     let row = format!("t{}", idx(&rt, "The Dance #1"));
     assert_eq!(cell(&rt, &row, "col-format").as_deref(), Some("FLAC"), "pages default to artist, format, duration");
     click(&mut rt, "columns");
-    click(&mut rt, "column-composer");
+    toggle_column(&mut rt, "column-composer");
     assert_eq!(cell(&rt, &row, "col-composer").as_deref(), Some("Laraaji"));
     assert!(rt.state.views.page_columns.contains(&Property::Composer));
     assert!(!rt.state.views.active().columns.contains(&Property::Composer), "the view's columns don't change");
@@ -432,4 +439,51 @@ fn choose(rt: &mut Runtime<App>, label: &str) {
         .and_then(|e| e.key.clone())
         .unwrap_or_else(|| panic!("no menu item {label}"));
     click(rt, &key);
+}
+
+#[test]
+fn personal_columns_follow_album_edits_and_keep_independent_widths() {
+    use crate::app::property_editor::Edit;
+    let mut rt = runtime();
+    let dance = idx(&rt, "The Dance #1");
+    let album = rt.state.album_of(dance).unwrap();
+    let tags = rt.state.properties.definitions[0].field;
+    let season = rt.state.properties.definitions[1].field;
+    click(&mut rt, "columns");
+    toggle_column(&mut rt, "column-custom-1");
+    toggle_column(&mut rt, "column-custom-2");
+    drag_vertical(&mut rt, "column-custom-2-handle", -32.0);
+    assert!(rt.state.shown_columns().ends_with(&[Property::Custom(season), Property::Custom(tags)]));
+    key(&mut rt, Key::Escape);
+    let before = rt.state.list_fits()[&Property::Custom(tags)];
+    rt.update(|s, _| {
+        s.open_properties(album);
+        s.change_property("Favorite", false);
+        s.change_property("Album of the year", false);
+        s.edit_property(Edit::Values(season));
+        s.change_property("Winter", false);
+        s.edit_property(Edit::Rename(season));
+        s.property_editor.as_mut().unwrap().input = rune::TextEdit::new("Listening season");
+        s.submit_property();
+    });
+    settle(&mut rt);
+    key(&mut rt, Key::Escape);
+    assert!(rt.state.list_fits()[&Property::Custom(tags)] > before);
+    for &i in &rt.state.albums()[album].tracks {
+        let row = row_key(i, None);
+        assert_eq!(cell(&rt, &row, "col-custom-1").as_deref(), Some("Album of the year, Favorite"));
+        assert_eq!(cell(&rt, &row, "col-custom-2").as_deref(), Some("Winter"));
+    }
+    assert_eq!(cell(&rt, &row_key(idx(&rt, "ETA"), None), "col-custom-1").as_deref(), Some(""));
+    assert!(rt.elements().iter().any(|e| e.path.contains("table-header-col-custom-2/") && e.text.as_deref() == Some("Listening season")));
+    drag(&mut rt, "table-header-col-custom-1-resize", 20.0);
+    right_click(&mut rt, "table-header-col-custom-2");
+    choose(&mut rt, "Fit Listening season to content");
+    assert_eq!(rt.state.shown_widths().len(), 2);
+    assert!(rt.state.error.is_none(), "{:?}", rt.state.error);
+    click(&mut rt, &format!("album:{dance}"));
+    assert!(rt.state.shown_widths().is_empty());
+    click(&mut rt, "columns");
+    toggle_column(&mut rt, "column-custom-1");
+    assert_eq!(cell(&rt, &format!("t{dance}"), "col-custom-1").as_deref(), Some("Album of the year, Favorite"));
 }

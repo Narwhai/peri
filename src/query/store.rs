@@ -65,7 +65,7 @@ pub struct Views {
     #[serde(default = "page_columns")]
     pub page_columns: Vec<Property>,
     /// Those tables' dragged column widths.
-    #[serde(default)]
+    #[serde(default, with = "super::view::saved_widths")]
     pub page_widths: super::view::Widths,
     /// The album grid card size of views that don't set their own.
     #[serde(default = "default_card_size")]

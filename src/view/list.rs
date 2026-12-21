@@ -140,7 +140,7 @@ pub(super) fn list(s: &App, p: &Palette, cx: &mut Cx<App>) -> El {
         follow.set([-at.offset[0], 0.0]);
         remember.set(at.offset);
     });
-    let head = table::header("table-header", "#", columns, LIST_PX + 10.0, &p).min_w(min_w).live_offset(&shift);
+    let head = table::header(s, "table-header", "#", columns, LIST_PX + 10.0, &p).min_w(min_w).live_offset(&shift);
     col()
         .key("song-table")
         .w_full()

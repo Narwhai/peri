@@ -122,23 +122,23 @@ const FIT_SAMPLE: usize = 24;
 /// How many rows a column's texts are read from, at most.
 const FIT_ROWS: usize = 4000;
 
-/// What the title and each of `shown` need to show the songs `rows` of `tracks` whole, and
+/// What the title and each of `shown` need to show the library songs in `rows` whole, and
 /// their names: the widest text, capped (see [`cap`]), never under the drag minimum.
-pub fn fits(tracks: &[Track], rows: &[usize], shown: &[Property]) -> Widths {
-    std::iter::once(Property::Title).chain(shown.iter().copied()).map(|c| (c, fit(tracks, rows, c))).collect()
+pub fn fits(s: &App, rows: &[usize], shown: &[Property]) -> Widths {
+    std::iter::once(Property::Title).chain(shown.iter().copied()).map(|c| (c, fit(s, rows, c))).collect()
 }
 
-fn fit(tracks: &[Track], rows: &[usize], c: Property) -> f32 {
+fn fit(s: &App, rows: &[usize], c: Property) -> f32 {
     // A long list stands for itself by an even sample.
     let step = rows.len().div_ceil(FIT_ROWS).max(1);
-    let mut texts: Vec<String> = rows.iter().step_by(step).filter_map(|&i| tracks.get(i)).map(|t| shown_text(t, c)).filter(|s| !s.is_empty()).collect();
+    let mut texts: Vec<String> = rows.iter().step_by(step).filter_map(|&i| s.tracks().get(i)).map(|t| shown_text(t, c)).filter(|s| !s.is_empty()).collect();
     if texts.len() > FIT_SAMPLE {
         texts.select_nth_unstable_by_key(FIT_SAMPLE - 1, |s| Reverse(s.chars().count()));
         texts.truncate(FIT_SAMPLE);
     }
     let style = cell_style(c);
     let content = texts.iter().map(|s| rune::text::measure(s, &[], style, None).0).fold(0.0, f32::max);
-    let name = rune::text::measure(c.label(), &[], HEADER, None).0;
+    let name = rune::text::measure(s.properties.label(c), &[], HEADER, None).0;
     (content.max(name) + FIT_PAD).ceil().clamp(MIN_W, cap(c))
 }
 
@@ -208,28 +208,29 @@ pub fn scrolling(key: String, columns: Columns, px: f32, body: El, p: &Palette) 
 /// The header row: "#", "Title" and each column's name, with a resize handle at each
 /// column's right edge, and a menu on right-click to fit or reset the widths. `lead` heads the
 /// lead column: "#" over numbers, "" over covers.
-pub fn header(key: &str, lead: &str, columns: Columns, px: f32, p: &Palette) -> El {
+pub fn header(s: &App, key: &str, lead: &str, columns: Columns, px: f32, p: &Palette) -> El {
     let mut r = row().key(key.to_string()).w_full().h(32.0).px(px).gap(GAP).center_y().fill(p.ui.alpha(0.4));
     r = r.child(text(lead.to_string()).font(HEADER).color(p.tx2).w(LEAD_W).align(Align::End));
     if columns.covers {
         r = r.child(el().w(COVER_W));
     }
-    r = r.child(header_cell(key, Property::Title, columns, p));
+    r = r.child(header_cell(s, key, Property::Title, columns, p));
     if !columns.pills.is_empty() {
         r = r.child(text("Roles").key(format!("{key}-col-roles")).font(HEADER).color(p.tx2).w(pills_width(columns.pills)));
     }
     for &c in columns.shown {
-        r = r.child(header_cell(key, c, columns, p));
+        r = r.child(header_cell(s, key, c, columns, p));
     }
     r.child(el().min_w(DETAILS_W).grow(TAIL_GROW))
 }
 
 /// Column `c`'s name, with its resize handle, and the column menu on right-click.
-fn header_cell(key: &str, c: Property, columns: Columns, p: &Palette) -> El {
-    let label = text(c.label()).font(HEADER).color(p.tx2).truncate().w_full();
+fn header_cell(s: &App, key: &str, c: Property, columns: Columns, p: &Palette) -> El {
+    let name = s.properties.label(c);
+    let label = text(name.to_owned()).font(HEADER).color(p.tx2).truncate().w_full();
     let fits = columns.fits.clone();
     let cell = el()
-        .key(format!("{key}-{}", column_key(c)))
+        .key(format!("{key}-col-{}", column_id(c)))
         .h_full()
         .center_y()
         .on_layout_tx(move |s: &mut App, r, tx| {
@@ -238,25 +239,29 @@ fn header_cell(key: &str, c: Property, columns: Columns, p: &Palette) -> El {
         })
         .on_secondary_press(move |s: &mut App, at, _tx| s.column_menu = Some(ColumnMenu { column: c, fits: fits.clone(), at }))
         .child(if numeric(c) { label.align(Align::End) } else { label })
-        .child(resize_handle(format!("{key}-{}-resize", column_key(c)), c, columns.fit(c), p));
+        .child(resize_handle(format!("{key}-col-{}-resize", column_id(c)), c, name, columns.fit(c), p));
     sized(cell, c, &columns)
 }
 
-/// "col-album-artist": a column's key part.
-fn column_key(c: Property) -> String {
-    format!("col-{}", c.label().to_lowercase().replace(' ', "-"))
+/// Shared by the picker, header and cells. A personal name can change or even
+/// produce the same slug as another column; use the definition's identity instead.
+pub(super) fn column_id(c: Property) -> String {
+    match c {
+        Property::Custom(field) => format!("custom-{}", field.id),
+        _ => c.label().to_lowercase().replace(' ', "-"),
+    }
 }
 
 /// Drag to set column `c`'s width; double-click to fit it to its content, `fit` wide, or, when
 /// it already is, to let it size itself again.
-fn resize_handle(key: String, c: Property, fit: f32, p: &Palette) -> El {
+fn resize_handle(key: String, c: Property, name: &str, fit: f32, p: &Palette) -> El {
     el().key(key)
         .pin(None, Some(0.0), Some(-(GAP + HANDLE_W) / 2.0), Some(0.0))
         .w(HANDLE_W)
         .center()
         .cursor(Cursor::ResizeColumn)
         .role("separator")
-        .label(format!("Resize {}", c.label()))
+        .label(format!("Resize {name}"))
         .help("Drag to resize; double-click to fit to content, again to reset")
         .child(el().w(1.0).h(14.0).radius(0.5).fill(p.ui.alpha(0.9)).group_opacity(0.0, 1.0))
         .hover_group()
@@ -293,16 +298,17 @@ fn resize_handle(key: String, c: Property, fit: f32, p: &Palette) -> El {
 pub(super) fn column_menu(s: &App, kit: &Kit, zoom: f32, layer: &mut Vec<El>) {
     let Some(menu) = s.column_menu.clone() else { return };
     let c = menu.column;
+    let name = s.properties.label(c);
     let set = s.shown_widths().contains_key(&c);
     let fits = menu.fits.clone();
     let all = menu.fits.clone();
     context_menu("column-menu", el().size(0.0, 0.0), Some(unzoomed(menu.at, zoom)))
-        .group_label(c.label())
-        .item(MenuItem::new(format!("Fit {} to content", c.label())).on_select(move |s: &mut App| {
+        .group_label(name.to_owned())
+        .item(MenuItem::new(format!("Fit {name} to content")).on_select(move |s: &mut App| {
             s.column_menu = None;
             s.fit_column_widths(&fits, Some(c));
         }))
-        .item(MenuItem::new(format!("Reset {} width", c.label())).disabled(!set).on_select(move |s: &mut App| {
+        .item(MenuItem::new(format!("Reset {name} width")).disabled(!set).on_select(move |s: &mut App| {
             s.column_menu = None;
             s.shown_widths_mut().remove(&c);
             s.views_changed();
@@ -381,7 +387,7 @@ pub fn song_row(t: &Track, i: usize, columns: Columns, look: RowLook, words: &[S
         r = r.child(slots);
     }
     for &c in columns.shown {
-        r = r.child(sized(cell(t, i, c, words, p), c, &columns).key(column_key(c)));
+        r = r.child(sized(cell(t, i, c, words, p), c, &columns).key(format!("col-{}", column_id(c))));
     }
     r.child(row().min_w(DETAILS_W).grow(TAIL_GROW).justify_end().child(details_button(i, p)))
 }

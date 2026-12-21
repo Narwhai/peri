@@ -216,7 +216,7 @@ fn track_table(s: &App, a: usize, table: &str, shown: &[Property], widths: &Widt
         rows = rows.child(track_line(s, t, i, n, a, columns, words, in_view, p));
     }
     let body = col()
-        .child(table::header("tracks-header", "#", columns, 8.0, p))
+        .child(table::header(s, "tracks-header", "#", columns, 8.0, p))
         .child(el().w_full().h(1.0).fill(p.ui.alpha(0.7)))
         .child(rows);
     table::scrolling("tracks".into(), columns, 8.0, body, p)

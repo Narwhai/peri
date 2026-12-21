@@ -490,7 +490,7 @@ fn sort_body<'a>(s: &'a App, p: &'a Palette, kit: &'a Kit) -> impl FnOnce(&mut V
             }));
             body = body.child(r);
         }
-        let unused = available_properties(s).find(|p| !view.sorts.iter().any(|s| s.property == *p));
+        let unused = Property::for_mode(view.mode).iter().copied().chain(personal_properties(s)).find(|p| !view.sorts.iter().any(|s| s.property == *p));
         if let Some(next) = unused {
             body = body.child(menu_row("add-sort", &icons::PLUS, "Add sort", p).on_press(move |s: &mut App| {
                 s.views.active_mut().sorts.push(Sort { property: next, direction: Direction::Asc });
@@ -574,11 +574,13 @@ fn columns_body<'a>(s: &'a App, p: &'a Palette) -> impl FnOnce(&mut Vec<El>) -> 
             body = body.child(covers_switch(s.views.active().covers, p)).child(divider(p));
         }
         let mut list = col().key("column-list").w_full().gap(2.0);
-        // Shown columns first in their order, then the rest in property order.
-        let order = shown.iter().copied().chain(Property::ALL.into_iter().filter(|c| *c != Property::Title && !shown.contains(c)));
+        // Shown columns first, then personal and built-in properties, as in the filter picker.
+        let choices = personal_properties(s).chain(Property::ALL);
+        let order = shown.iter().copied().chain(choices.filter(|c| *c != Property::Title && !shown.contains(c)));
         for c in order {
             let at = shown.iter().position(|x| *x == c);
-            let key = format!("column-{}", c.label().to_lowercase().replace(' ', "-"));
+            let key = format!("column-{}", table::column_id(c));
+            let name = s.properties.label(c);
             let slot = match at {
                 Some(n) if shown.len() > 1 => reorder_handle(format!("{key}-handle"), ReorderList::Columns, n, p),
                 _ => el().w(GRIP_W),
@@ -598,7 +600,7 @@ fn columns_body<'a>(s: &'a App, p: &'a Palette) -> impl FnOnce(&mut Vec<El>) -> 
                 .cursor(Cursor::Pointer)
                 .role("checkbox")
                 .checked(at.is_some())
-                .label(c.label())
+                .label(name.to_owned())
                 .on_press(move |s: &mut App| {
                     let columns = s.shown_columns_mut();
                     match columns.iter().position(|x| *x == c) {
@@ -611,7 +613,7 @@ fn columns_body<'a>(s: &'a App, p: &'a Palette) -> impl FnOnce(&mut Vec<El>) -> 
                 })
                 .child(slot)
                 .child(el().w(14.0).center().child(icon(&rune_kit::glyphs::CHECK_SMALL, 14.0).color(p.accent).opacity(if at.is_some() { 1.0 } else { 0.0 })))
-                .child(text(c.label()).font(BODY).color(if at.is_some() { p.tx } else { p.tx2 }).grow(1.0).shrink().truncate());
+                .child(text(name.to_owned()).font(BODY).color(if at.is_some() { p.tx } else { p.tx2 }).grow(1.0).shrink().truncate());
             if at.is_some_and(|n| is_dragged(s, ReorderList::Columns, n)) {
                 r = r.fill(p.ui.alpha(0.6)).raise();
             }
@@ -792,8 +794,8 @@ pub(super) fn reorder_handle(key: String, list: ReorderList, n: usize, p: &Palet
 
 // Shared pieces
 
-fn available_properties(s: &App) -> impl Iterator<Item = Property> + '_ {
-    Property::for_mode(s.mode()).iter().copied().chain(s.properties.definitions.iter().map(|d| Property::Custom(d.field)))
+fn personal_properties(s: &App) -> impl Iterator<Item = Property> + '_ {
+    s.properties.definitions.iter().map(|d| Property::Custom(d.field))
 }
 
 /// A select over every property; `set` applies the choice before the views save.

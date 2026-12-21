@@ -1129,7 +1129,7 @@ impl App {
         {
             return fits.clone();
         }
-        let fits = Rc::new(crate::view::column_fits(&self.tracks, &rows(), shown));
+        let fits = Rc::new(crate::view::column_fits(self, &rows(), shown));
         self.column_fits.borrow_mut().insert(table.to_string(), (key, fits.clone()));
         fits
     }

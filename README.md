@@ -103,7 +103,8 @@ value to remove it. Changes save immediately, without ever editing the music fil
 - **Season** and **Mood** take one value each, such as *Winter* and *Melancholic*. Setting another replaces it.
 - **Tags** takes several values, such as *Album of the year 2025* and *Favorites*. Enter each separately. Names and values ignore case when matching. `/` is reserved.
 - **New property** adds a named one- or multiple-value property across your library. The pencil renames it without breaking views, or deletes it if no album or view uses it.
-- Use **Filter**, **Sort** or **Group** in a view. Try *Season is Winter* and *Mood is Melancholic*, or group by *Tags* to see an album under each tag. Songs inherit these values for queries; you can only edit them on albums.
+- In **Library → Columns**, turn on any album property to see its values beside each track. The view search includes visible columns. Each view remembers the order and widths; album and artist pages share a separate set.
+- Use **Filter**, **Sort** or **Group** even when the column is hidden. Try *Season is Winter* and *Mood is Melancholic*, or group by *Tags* to see an album under each tag. Songs inherit these values for queries; you can only edit them on albums.
 
 Properties use the same album artist, title and year as Peri's album cards. Moving files or
 rescanning keeps them. Changing that identifying metadata can create a different album; the old
@@ -244,7 +245,7 @@ cargo test                                                   # unit + headless U
 PERI_MUSIC_DIR=~/Music cargo test --release real_library -- --ignored --nocapture
 PERI_MUSIC_FILE=song.flac cargo test --release real_output -- --ignored   # plays muted
 PERI_MUSIC_DIR=~/Music cargo test --release real_library_groups -- --ignored --nocapture
-cargo run -- --snap out.png --scene playing --theme light    # scenes: library playing search error grouped filter views sort albums album-list album properties artist related link label collab graph home queue queue-pinned
+cargo run -- --snap out.png --scene playing --theme light    # scenes: library playing search error grouped filter views sort albums album-list album properties property-columns artist related link label collab graph home queue queue-pinned
 ```
 
 Headless runs (`--snap`, `--script`, `--tree`) never open the audio device and keep views in memory.
