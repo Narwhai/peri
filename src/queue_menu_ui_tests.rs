@@ -188,11 +188,16 @@ fn properties_open_from_album_cards_and_suggest_existing_values() {
     click(&mut rt, "mode/albums");
     right_click(&mut rt, "a1");
     choose(&mut rt, "Album properties…");
+    assert!(!has(&rt, "property-input"));
+    click(&mut rt, "property-new");
+    click(&mut rt, "property-1");
     assert!(has(&rt, "property-input"));
     rt.update(|s, _| s.change_property("Favorites", false));
     press_key(&mut rt, Key::Escape);
     right_click(&mut rt, "a2");
     choose(&mut rt, "Album properties…");
+    click(&mut rt, "property-new");
+    click(&mut rt, "property-1");
     click(&mut rt, "property-choice-0");
     let tags = rt.state.properties.definitions[0].field;
     assert_eq!(rt.state.albums()[2].properties.get(tags), ["Favorites"]);

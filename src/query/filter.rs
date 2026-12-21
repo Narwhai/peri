@@ -3,7 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::property::{Kind, Property, Record, Value, parse_date};
+use super::property::{Kind, Property, Record, Value};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -61,17 +61,17 @@ impl Operator {
         match kind {
             Kind::Text => &[Is, IsNot, Contains, DoesNotContain, StartsWith, EndsWith, IsEmpty, IsNotEmpty],
             Kind::List => &[Has, HasNot, Contains, DoesNotContain, IsEmpty, IsNotEmpty],
-            Kind::Number | Kind::Duration | Kind::Date => &[Is, IsNot, Lt, Le, Gt, Ge, IsEmpty, IsNotEmpty],
+            Kind::Number | Kind::Duration | Kind::Date | Kind::Time | Kind::DateTime => &[Is, IsNot, Lt, Le, Gt, Ge, IsEmpty, IsNotEmpty],
         }
     }
 
     pub fn label(self, kind: Kind) -> &'static str {
         use Operator::*;
         match (self, kind) {
-            (Lt, Kind::Date) => "is before",
-            (Le, Kind::Date) => "is on or before",
-            (Gt, Kind::Date) => "is after",
-            (Ge, Kind::Date) => "is on or after",
+            (Lt, Kind::Date | Kind::Time | Kind::DateTime) => "is before",
+            (Le, Kind::Date | Kind::Time | Kind::DateTime) => "is on or before",
+            (Gt, Kind::Date | Kind::Time | Kind::DateTime) => "is after",
+            (Ge, Kind::Date | Kind::Time | Kind::DateTime) => "is on or after",
             (Is, _) => "is",
             (IsNot, _) => "is not",
             (Contains, _) => "contains",
@@ -133,12 +133,7 @@ impl Condition {
     }
 
     fn number(&self) -> Option<f64> {
-        let v = self.value.trim();
-        match self.property.kind() {
-            Kind::Duration => parse_duration(v),
-            Kind::Date => parse_date(v).map(|s| s as f64),
-            _ => v.parse().ok(),
-        }
+        self.property.kind().parse_number(&self.value)
     }
 
     pub fn matches(&self, t: &impl Record) -> bool {
@@ -170,7 +165,7 @@ impl Condition {
                     _ => false,
                 }
             }
-            Kind::Number | Kind::Duration | Kind::Date => {
+            Kind::Number | Kind::Duration | Kind::Date | Kind::Time | Kind::DateTime => {
                 // A value that can't be read filters nothing out, so a half-typed number
                 // doesn't empty the list.
                 let Some(want) = self.number() else { return true };

@@ -458,6 +458,7 @@ fn personal_columns_follow_album_edits_and_keep_independent_widths() {
     let before = rt.state.list_fits()[&Property::Custom(tags)];
     rt.update(|s, _| {
         s.open_properties(album);
+        s.add_property(tags);
         s.change_property("Favorite", false);
         s.change_property("Album of the year", false);
         s.edit_property(Edit::Values(season));

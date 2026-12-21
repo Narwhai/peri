@@ -314,8 +314,17 @@ fn scene_collab(s: &mut App) {
 fn scene_properties(s: &mut App) {
     scene_album_page(s);
     s.open_properties(s.open_album().unwrap());
+    let tags = s.properties.definitions[0].field;
+    s.add_property(tags);
     s.change_property("Album of the year 1980", false);
     s.change_property("Favorites", false);
+    for (i, value) in [(1, "Winter"), (2, "Melancholic")] {
+        s.add_property(s.properties.definitions[i].field);
+        s.change_property(value, false);
+    }
+    let rating = s.properties.define(None, "Rating", query::property::Kind::Number).unwrap();
+    s.add_property(rating);
+    s.change_property("9.5", false);
 }
 
 /// A song table with three album properties alongside the file metadata.

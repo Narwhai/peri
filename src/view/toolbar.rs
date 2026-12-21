@@ -836,8 +836,10 @@ fn direction_button(key: String, direction: Direction, property: Property, p: &P
     let label = match (property.kind(), direction) {
         (Kind::Text | Kind::List, Direction::Asc) => "A → Z",
         (Kind::Text | Kind::List, Direction::Desc) => "Z → A",
-        (Kind::Date, Direction::Asc) => "Old → new",
-        (Kind::Date, Direction::Desc) => "New → old",
+        (Kind::Date | Kind::DateTime, Direction::Asc) => "Old → new",
+        (Kind::Date | Kind::DateTime, Direction::Desc) => "New → old",
+        (Kind::Time, Direction::Asc) => "Early → late",
+        (Kind::Time, Direction::Desc) => "Late → early",
         (_, Direction::Asc) => "0 → 9",
         (_, Direction::Desc) => "9 → 0",
     };

@@ -1,159 +1,309 @@
-//! One editor for album values and the property definitions shared by all albums.
+//! The album's property rows, in the order they were added. Only the selected cell
+//! has a text editor. The shared catalog appears when adding or managing a property.
 use super::*;
 use crate::album::Album;
 use crate::app::property_editor::{Edit, PropertyEditor};
-use crate::query::property::Property;
-use rune::ScrollSpec;
+use crate::properties::{Field, TYPES};
+use crate::query::property::{Kind, Property};
+use rune::{Key, ScrollSpec};
 use rune_kit::Dialog;
 
-pub(super) fn dialog(s: &App, p: &Palette, kit: &Kit, layer: &mut Vec<El>) {
+const NAME: f32 = 158.0;
+const TYPE: f32 = 86.0;
+
+pub(super) fn dialog(s: &App, p: &Palette, kit: &Kit, layer: &mut Vec<El>, height: f32) {
     let Some(editor) = &s.property_editor else { return };
     let body = match s.albums().iter().find(|a| a.id() == editor.album) {
-        Some(album) => {
-            let left = sidebar(s, editor, album, p);
-            let right = field(s, editor, album, p, kit);
-            col()
-                .gap(14.0)
-                .w_full()
-                .child(text(format!("{}  ·  {}", album.title, album.artist_name())).font(TITLE).color(p.tx2).truncate())
-                .child(row().gap(16.0).h(230.0).items_stretch().child(left).child(el().w(1.0).fill(p.ui)).child(right))
-        }
+        Some(album) => table(s, editor, album, p, kit, height),
         None => text("This album is no longer in the library.").font(BODY).color(p.tx2),
     };
     Dialog::new("properties", "Album properties")
         .open(true)
-        .width(600.0)
+        .width(652.0)
         .fit()
         .on_close(|s: &mut App| s.property_editor = None)
         .child(body.px(16.0).pb(16.0))
         .build(kit, layer);
 }
 
-fn sidebar(s: &App, editor: &PropertyEditor, album: &Album, p: &Palette) -> El {
-    let mut list = col().key("property-list").gap(3.0).grow(1.0).min_h(0.0).scroll(ScrollSpec { stick_bottom: false });
-    for def in &s.properties.definitions {
-        let f = def.field;
-        let active = matches!(editor.edit, Edit::Values(x) | Edit::Rename(x) if x == f);
-        let values = album.properties.get(f);
-        let preview = if values.is_empty() { "Not set".to_owned() } else { values.join(", ") };
-        let option = col()
-            .key(format!("property-{}", f.id))
-            .gap(2.0)
-            .px(9.0)
-            .py(6.0)
-            .radius(4.0)
-            .fill(if active { p.selected.alpha(0.15) } else { p.ui.alpha(0.0) })
-            .hover(p.ui.alpha(0.35))
-            .role("button")
-            .focusable(true)
-            .label(def.name.clone())
-            .cursor(Cursor::Pointer)
-            .on_press(move |s: &mut App| s.edit_property(Edit::Values(f)))
-            .child(text(def.name.clone()).font(TITLE).color(if active { p.selected } else { p.tx }).truncate())
-            .child(text(preview).font(SMALL).color(if values.is_empty() { p.tx3 } else { p.tx2 }).truncate());
-        list = list.child(option);
+fn table(s: &App, editor: &PropertyEditor, album: &Album, p: &Palette, kit: &Kit, height: f32) -> El {
+    let mut rows = col().key("property-list").w_full().max_h((height - 180.0).clamp(235.0, 470.0)).scroll(ScrollSpec { stick_bottom: false });
+    if album.properties.fields().next().is_none() {
+        rows = rows.child(toolbar::hint("No properties on this album yet.", p));
+    } else {
+        rows = rows.child(
+            row()
+                .gap(10.0)
+                .px(8.0)
+                .h(28.0)
+                .center_y()
+                .radius(4.0)
+                .fill(p.ui.alpha(0.4))
+                .child(text("Property").w(NAME).font(GROUP).color(p.tx2))
+                .child(text("Type").w(TYPE).font(GROUP).color(p.tx2))
+                .child(text("Value").font(GROUP).color(p.tx2)),
+        );
+        for f in album.properties.fields() {
+            rows = rows.child(property_row(s, editor, album, f, p, kit));
+        }
     }
-    col().w(170.0).gap(6.0).child(list).child(
-        toolbar::menu_row("property-new", &icons::PLUS, "New property", p)
-            .on_press(|s: &mut App| s.edit_property(Edit::New { multiple: false })),
-    )
+    rows = match editor.edit {
+        Edit::Add(kind) => rows.child(add_row(s, editor, album, kind, p, kit)),
+        Edit::Rename(_) => rows.child(
+            col()
+                .gap(6.0)
+                .py(8.0)
+                .child(toolbar::hint("Rename this property across the library", p))
+                .child(input(editor, "Property name", "Rename", kit, p))
+                .child(
+                    row()
+                        .gap(8.0)
+                        .child(
+                            toolbar::menu_row("property-delete", &icons::TRASH, "Delete unused property", p)
+                                .on_press(|s: &mut App| s.delete_unused_property()),
+                        )
+                        .child(cancel(p)),
+                ),
+        ),
+        _ => rows.child(toolbar::menu_row("property-new", &icons::PLUS, "Add property", p).mt(6.0).on_press_tx(|s: &mut App, tx| {
+            s.edit_property(Edit::Add(Kind::Text));
+            tx.scroll_into_view_in("property-list", "add-row");
+        })),
+    };
+    col()
+        .gap(8.0)
+        .w_full()
+        .child(text(format!("{}  ·  {}", album.title, album.artist_name())).font(TITLE).color(p.tx2).truncate())
+        .child(rows)
+        .children(editor.error.as_ref().map(|e| text(e.clone()).key("property-error").font(SMALL).color(p.red).wrap()))
 }
 
-fn field(s: &App, editor: &PropertyEditor, album: &Album, p: &Palette, kit: &Kit) -> El {
-    let mut body = col().grow(1.0).shrink().gap(10.0);
-    let (title, placeholder, action) = match editor.edit {
-        Edit::New { .. } => ("New property", "Property name", "Create"),
-        Edit::Rename(_) => ("Rename for all albums", "Property name", "Rename"),
-        Edit::Values(f) => (
-            s.properties.label(Property::Custom(f)),
-            if f.multiple { "Add a value…" } else { "Set a value…" },
-            if f.multiple { "Add" } else { "Set" },
-        ),
+fn cancel(p: &Palette) -> El {
+    text("Cancel")
+        .key("property-cancel")
+        .font(TITLE)
+        .color(p.tx2)
+        .py(6.0)
+        .px(8.0)
+        .radius(4.0)
+        .hover(p.ui.alpha(0.5))
+        .cursor(Cursor::Pointer)
+        .on_press(|s: &mut App| s.edit_property(Edit::Table))
+}
+
+fn property_row(s: &App, editor: &PropertyEditor, album: &Album, f: Field, p: &Palette, kit: &Kit) -> El {
+    let active = editor.edit == Edit::Values(f);
+    let values = album.properties.get(f);
+    let name = s.properties.label(Property::Custom(f));
+    let rename = move |s: &mut App, tx: &mut rune::Tx| {
+        s.edit_property(Edit::Rename(f));
+        tx.scroll_into_view_in("property-list", "property-delete");
     };
-    let mut heading = row().center_y().gap(8.0).child(text(title.to_owned()).font(HEADING).color(p.tx).truncate().shrink());
-    if let Edit::Values(f) = editor.edit {
-        heading = heading.child(
-            toolbar::small_icon_button("property-rename".into(), &icons::EDIT, "Edit property", p)
-                .on_press(move |s: &mut App| s.edit_property(Edit::Rename(f))),
+    let title = row()
+        .w(NAME)
+        .gap(4.0)
+        .center_y()
+        .cursor(Cursor::Pointer)
+        .help("Rename property")
+        .on_press_tx(rename)
+        .child(text(name.to_owned()).font(TITLE).color(p.tx).shrink().truncate())
+        .child(icon(&icons::EDIT, 12.0).color(p.tx3));
+    let mut cell = col().gap(6.0).grow(1.0).shrink();
+    if active {
+        if f.kind == Kind::List && !values.is_empty() {
+            cell = cell.child(row().gap(4.0).flex_wrap().children(values.iter().enumerate().map(|(i, v)| chip(i, v, true, false, p))));
+        }
+        let (placeholder, action) = if f.kind == Kind::List { ("Add a value…", "Add") } else { (f.kind.placeholder(), "Set") };
+        cell = cell.child(input(editor, placeholder, action, kit, p));
+        let options = editor.suggestions();
+        if !options.is_empty() {
+            cell = cell.child(
+                row()
+                    .gap(4.0)
+                    .flex_wrap()
+                    .children(options.into_iter().enumerate().map(|(i, v)| chip(i, v, false, editor.selected == Some(i), p))),
+            );
+        }
+    } else {
+        let value = if values.is_empty() { "Empty".to_owned() } else { values.join(", ") };
+        cell = cell.child(
+            row()
+                .key(format!("property-value-{}", f.id))
+                .w_full()
+                .py(6.0)
+                .px(6.0)
+                .radius(4.0)
+                .center_y()
+                .role("button")
+                .focusable(true)
+                .label(format!("{name}: {value}"))
+                .hover(p.ui.alpha(0.45))
+                .cursor(Cursor::Pointer)
+                .on_press_tx(move |s: &mut App, tx| {
+                    s.edit_property(Edit::Values(f));
+                    tx.scroll_into_view_in("property-list", format!("property-row-{}", f.id));
+                })
+                .child(text(value).font(BODY).color(if values.is_empty() { p.tx3 } else { p.tx }).wrap().shrink()),
         );
     }
-    body = body.child(heading);
-    if let Edit::New { multiple } = editor.edit {
-        body = body.child(row().child(toolbar::segmented(
+    let empty = values.is_empty();
+    let remove = toolbar::small_icon_button(format!("property-drop-{}", f.id), &icons::TRASH, "Remove from this album", p)
+        .on_press(move |s: &mut App| if empty { s.remove_property(f) } else { s.edit_property(Edit::Remove(f)) });
+    let line = row()
+        .gap(10.0)
+        .px(8.0)
+        .py(5.0)
+        .center_y()
+        .child(title)
+        .child(text(f.type_label()).font(SMALL).color(p.tx3).w(TYPE))
+        .child(cell)
+        .child(remove);
+    let mut body = col().key(format!("property-row-{}", f.id)).w_full().child(line);
+    if editor.edit == Edit::Remove(f) {
+        body = body.child(
+            row()
+                .center_y()
+                .gap(8.0)
+                .px(8.0)
+                .pb(6.0)
+                .child(text(format!("Remove {name} and its values from this album? ")).font(BODY).color(p.tx).grow(1.0).shrink().wrap())
+                .child(cancel(p))
+                .child(
+                    text("Remove")
+                        .key("property-confirm")
+                        .py(6.0)
+                        .font(TITLE)
+                        .color(p.red)
+                        .cursor(Cursor::Pointer)
+                        .on_press(move |s: &mut App| s.remove_property(f)),
+                ),
+        );
+    }
+    body.child(el().w_full().h(1.0).fill(p.ui.alpha(0.6)))
+}
+
+fn add_row(s: &App, editor: &PropertyEditor, album: &Album, kind: Kind, p: &Palette, kit: &Kit) -> El {
+    let needle = editor.input.text.trim().to_lowercase();
+    let exact = s.properties.definitions.iter().any(|d| d.name.to_lowercase() == needle);
+    let mut body = col().key("add-row").gap(6.0).py(8.0).child(
+        row()
+            .gap(6.0)
+            .center_y()
+            .child(input(editor, "Find or create a property…", if exact { "Use" } else { "Create" }, kit, p).grow(1.0).shrink())
+            .child(cancel(p)),
+    );
+    if !exact {
+        let options = TYPES.map(|(id, label, _)| (id, label));
+        let current = TYPES.iter().find(|x| x.2 == kind).unwrap().0;
+        body = body.child(row().gap(8.0).center_y().child(text("New type").font(SMALL).color(p.tx3)).child(toolbar::segmented(
             "property-kind",
-            &[("single", "One value"), ("multiple", "Multiple values")],
-            if multiple { "multiple" } else { "single" },
+            &options,
+            current,
             p,
-            |s, kind| {
-                if let Some(editor) = &mut s.property_editor {
-                    editor.edit = Edit::New { multiple: kind == "multiple" };
+            |s, id| {
+                if let Some(e) = &mut s.property_editor
+                    && let Some(t) = TYPES.iter().find(|t| t.0 == id)
+                {
+                    e.edit = Edit::Add(t.2);
+                    e.input.focused = true;
                 }
             },
         )));
     }
-    let input = TextInput::new(&editor.input)
+    let mut count = 0;
+    for d in &s.properties.definitions {
+        let f = d.field;
+        if album.properties.fields().any(|field| field == f) || !d.name.to_lowercase().contains(&needle) {
+            continue;
+        }
+        if count == 0 {
+            body = body.child(text("Existing properties").font(SMALL).color(p.tx3).mt(4.0));
+        }
+        count += 1;
+        let add = row()
+            .key(format!("property-{}", f.id))
+            .grow(1.0)
+            .shrink()
+            .gap(10.0)
+            .h(28.0)
+            .px(8.0)
+            .radius(4.0)
+            .center_y()
+            .role("button")
+            .focusable(true)
+            .label(d.name.clone())
+            .cursor(Cursor::Pointer)
+            .hover(p.ui.alpha(0.5))
+            .on_press_tx(move |s: &mut App, tx| {
+                s.add_property(f);
+                tx.scroll_into_view_in("property-list", "property-input");
+            })
+            .child(icon(&icons::PLUS, 13.0).color(p.accent))
+            .child(text(d.name.clone()).font(TITLE).color(p.tx).truncate().shrink().grow(1.0))
+            .child(text(f.type_label()).font(SMALL).color(p.tx3));
+        body = body.child(
+            row().gap(6.0).center_y().child(add).child(
+                toolbar::small_icon_button(format!("property-edit-{}", f.id), &icons::EDIT, "Manage property", p)
+                    .on_press(move |s: &mut App| s.edit_property(Edit::Rename(f))),
+            ),
+        );
+    }
+    body
+}
+
+fn input(editor: &PropertyEditor, placeholder: &'static str, action: &'static str, kit: &Kit, p: &Palette) -> El {
+    let field = TextInput::new(&editor.input)
         .label(placeholder)
         .placeholder(placeholder)
         .width(None)
         .on_edit(|s: &mut App| &mut s.property_editor.as_mut().expect("editor open").input)
-        .on_submit(|s: &mut App, _| s.submit_property())
+        .on_change(|s: &mut App, _| {
+            if let Some(e) = &mut s.property_editor {
+                e.selected = None;
+                e.error = None;
+            }
+        })
+        .on_key(|s: &mut App, ev, _| {
+            let Some(e) = &mut s.property_editor else { return false };
+            let len = e.suggestions().len();
+            if len == 0 {
+                return false;
+            }
+            match ev.key {
+                Key::Down => e.selected = Some(e.selected.map_or(0, |i| (i + 1) % len)),
+                Key::Up => e.selected = Some(e.selected.map_or(len - 1, |i| (i + len - 1) % len)),
+                _ => return false,
+            }
+            true
+        })
+        .on_submit(|s: &mut App, tx| {
+            s.submit_property();
+            tx.scroll_into_view_in("property-list", "property-input");
+        })
         .build(kit)
         .key("property-input")
         .grow(1.0)
         .shrink();
     let submit = row()
         .key("property-submit")
-        .px(14.0)
-        .h(32.0)
+        .px(12.0)
+        .h(30.0)
         .center()
-        .radius(5.0)
+        .radius(4.0)
         .fill(p.accent)
         .hover(p.accent.alpha(0.88))
         .cursor(Cursor::Pointer)
         .role("button")
         .focusable(true)
         .label(action)
-        .on_press(|s: &mut App| s.submit_property())
+        .on_press_tx(|s: &mut App, tx| {
+            s.submit_property();
+            tx.scroll_into_view_in("property-list", "property-input");
+        })
         .child(text(action).font(TITLE).color(p.on_accent));
-    body = body.child(row().gap(8.0).center_y().child(input).child(submit));
-    if let Some(e) = &editor.error {
-        body = body.child(text(e.clone()).key("property-error").font(SMALL).color(p.red).wrap());
-    }
-    if matches!(editor.edit, Edit::Rename(_)) {
-        body = body.child(row().child(
-            toolbar::menu_row("property-delete", &icons::TRASH, "Delete unused property", p).on_press(|s: &mut App| s.delete_unused_property()),
-        ));
-    }
-    let Edit::Values(f) = editor.edit else {
-        return body.child(toolbar::hint("Property names are shared across your library. Values belong to each album.", p));
-    };
-    let current = album.properties.get(f);
-    let mut values = col().key(format!("property-values-{}", f.id)).gap(9.0).grow(1.0).min_h(0.0).scroll(ScrollSpec { stick_bottom: false });
-    if !current.is_empty() {
-        let chips = current.iter().enumerate().map(|(i, value)| chip(i, value, true, p));
-        values = values.child(row().gap(5.0).flex_wrap().children(chips));
-    } else {
-        values = values.child(toolbar::hint(
-            if f.multiple { "Add as many values as you like, one at a time." } else { "One value per album. Setting another replaces it." },
-            p,
-        ));
-    }
-    let needle = editor.input.text.trim().to_lowercase();
-    let choices: Vec<_> = editor
-        .choices
-        .iter()
-        .filter(|(key, v)| key.contains(&needle) && !current.contains(v))
-        .take(20)
-        .enumerate()
-        .map(|(i, (_, value))| chip(i, value, false, p))
-        .collect();
-    if !choices.is_empty() {
-        values = values.child(text("Used on other albums").font(SMALL).color(p.tx3)).child(row().gap(5.0).flex_wrap().children(choices));
-    }
-    body.child(values)
+    row().gap(6.0).center_y().child(field).child(submit)
 }
-
-fn chip(i: usize, value: &str, remove: bool, p: &Palette) -> El {
+fn chip(i: usize, value: &str, remove: bool, selected: bool, p: &Palette) -> El {
     let (key, label, shown) = if remove {
         (format!("property-remove-{i}"), format!("Remove {value}"), format!("{value}  ×"))
     } else {
@@ -163,11 +313,11 @@ fn chip(i: usize, value: &str, remove: bool, p: &Palette) -> El {
     row()
         .key(key)
         .h(25.0)
-        .max_w(330.0)
+        .max_w(295.0)
         .center_y()
         .px(9.0)
         .radius(12.0)
-        .fill(if remove { p.selected.alpha(0.14) } else { p.ui.alpha(0.55) })
+        .fill(if remove || selected { p.selected.alpha(0.14) } else { p.ui.alpha(0.55) })
         .hover(p.ui)
         .cursor(Cursor::Pointer)
         .role("button")
@@ -175,5 +325,5 @@ fn chip(i: usize, value: &str, remove: bool, p: &Palette) -> El {
         .label(label.clone())
         .help(label)
         .on_press(move |s: &mut App| s.change_property(&value, remove))
-        .child(text(shown).font(TITLE).color(if remove { p.selected } else { p.tx2 }).shrink().truncate())
+        .child(text(shown).font(TITLE).color(if remove || selected { p.selected } else { p.tx2 }).shrink().truncate())
 }

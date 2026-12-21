@@ -219,7 +219,7 @@ fn custom_column_widths_round_trip_alongside_legacy_width_maps() {
     let json = serde_json::to_value(&views).unwrap();
     assert_eq!(json["list"][0]["widths"]["artist"], 176.0);
     assert_eq!(serde_json::from_value::<Views>(json).unwrap(), views);
-    let field = Property::Custom(crate::properties::Field { id: 7, multiple: true });
+    let field = Property::Custom(crate::properties::Field { id: 7, kind: super::property::Kind::List });
     views.active_mut().columns.push(field);
     views.active_mut().widths.insert(field, 123.0);
     views.page_columns.push(field);

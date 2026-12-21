@@ -97,12 +97,22 @@ On Linux, building needs `libxkbcommon`, `wayland` and `alsa-lib` (PipeWire work
 ## Album properties
 
 Open **Properties** on an album page, or right-click a card and choose **Album properties…**.
-Pick a property, type a value and press Enter, or pick one used on another album. Click × on a
-value to remove it. Changes save immediately, without ever editing the music files.
+The table shows only the rows added to this album, in the order you added them. **Add property**
+lets you search for an existing property or create one by entering a name and choosing its type.
+The name and type are shared across the library, not the values.
 
-- **Season** and **Mood** take one value each, such as *Winter* and *Melancholic*. Setting another replaces it.
-- **Tags** takes several values, such as *Album of the year 2025* and *Favorites*. Enter each separately. Names and values ignore case when matching. `/` is reserved.
-- **New property** adds a named one- or multiple-value property across your library. The pencil renames it without breaking views, or deletes it if no album or view uses it.
+| Type | Example | Entry |
+| --- | --- | --- |
+| Text | Season: Winter, Mood: Melancholic | One value |
+| List | Tags: Favorites, Album of the year 2025 | Enter each item separately |
+| Number | Rating: 9.5 | Whole or decimal number |
+| Date | Purchased: 2025-12-14 | `YYYY-MM-DD` |
+| Time | Best played at: 22:00 | `HH:MM` (24-hour clock) |
+| Date & time | First heard: 2025-12-14 22:00 | `YYYY-MM-DD HH:MM` |
+
+- Click a value to edit it. Type to narrow suggestions from that same property on other albums. Click a suggestion or use ↑/↓ and Enter. Press Enter to save your own value. Dates and times stay as entered, without time zone conversion.
+- Clear a single value and press Enter, or click × on a list item. Empty rows stay until you remove them. The trash button removes a row **only from this album**.
+- The pencil renames a property everywhere without breaking views. To delete an unused definition, use the pencil beside it in **Add property**. Types are fixed at creation. Names and list items reserve `/`.
 - In **Library → Columns**, turn on any album property to see its values beside each track. The view search includes visible columns. Each view remembers the order and widths; album and artist pages share a separate set.
 - Use **Filter**, **Sort** or **Group** even when the column is hidden. Try *Season is Winter* and *Mood is Melancholic*, or group by *Tags* to see an album under each tag. Songs inherit these values for queries; you can only edit them on albums.
 
@@ -112,7 +122,9 @@ values stay with the old identity. “Unknown album” collections can't have pr
 
 Definitions and values live in SQLite `library.db` beside `prefs.json`. Removing a library
 folder doesn't erase them. On opening an existing database Peri takes up to one snapshot per
-UTC day in `library-backups/` and keeps the last seven. Headless scenes use an in-memory database.
+UTC day in `library-backups/` and keeps the last seven. The upgrade to typed properties makes a
+separate backup first. Existing single values become Text and multiple values become Lists.
+Headless scenes use an in-memory database.
 
 ## Views, filters and grouping
 

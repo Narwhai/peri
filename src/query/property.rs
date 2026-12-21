@@ -63,7 +63,8 @@ pub enum Property {
 }
 
 /// How a property's values compare, which decides the operators a filter offers.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Kind {
     /// One piece of text.
     Text,
@@ -74,6 +75,39 @@ pub enum Kind {
     Duration,
     /// Seconds since the Unix epoch, shown as a date.
     Date,
+    /// Seconds since midnight. No date or timezone.
+    Time,
+    /// Calendar date and wall time, to the minute. No timezone conversion.
+    DateTime,
+}
+
+impl Kind {
+    /// Parse the same numeric key for typed album values and their filters.
+    pub fn parse_number(self, input: &str) -> Option<f64> {
+        let v = input.trim();
+        match self {
+            Kind::Text | Kind::List => None,
+            Kind::Number => v.parse::<f64>().ok().filter(|n| n.is_finite()),
+            Kind::Duration => super::filter::parse_duration(v),
+            Kind::Date => parse_date(v).map(|s| s as f64),
+            Kind::Time => parse_time(v).map(|s| s as f64),
+            Kind::DateTime => {
+                let (date, time) = v.split_once([' ', 'T'])?;
+                Some((parse_date(date)? + parse_time(time)?) as f64)
+            }
+        }
+    }
+
+    pub fn placeholder(self) -> &'static str {
+        match self {
+            Kind::Text | Kind::List => "Value",
+            Kind::Number => "Number",
+            Kind::Duration => "m:ss",
+            Kind::Date => "YYYY-MM-DD",
+            Kind::Time => "HH:MM",
+            Kind::DateTime => "YYYY-MM-DD HH:MM",
+        }
+    }
 }
 
 /// A song's value for a property. Empty text and lists count as no value.
@@ -231,7 +265,7 @@ impl Property {
 
     pub fn kind(self) -> Kind {
         match self {
-            Property::Custom(field) => if field.multiple { Kind::List } else { Kind::Text },
+            Property::Custom(field) => field.kind,
             Property::Title | Property::Album | Property::ReleaseType | Property::Label | Property::Format | Property::Folder => Kind::Text,
             Property::Artist | Property::Featured | Property::AlbumArtist | Property::Genre => Kind::List,
             Property::Composer
@@ -322,6 +356,9 @@ impl Property {
             Value::Number(n) => match self.kind() {
                 Kind::Duration => crate::view::clock(*n),
                 Kind::Date => format_date(*n as i64),
+                Kind::Time => format_time(*n as i64),
+                Kind::DateTime => format!("{} {}", format_date(*n as i64), format_time(*n as i64)),
+                Kind::Number if matches!(self, Property::Custom(_)) => n.to_string(),
                 _ => format_number(*n),
             },
         }
@@ -430,14 +467,31 @@ pub fn format_date(secs: i64) -> String {
 
 /// Seconds since the Unix epoch at the start of a `YYYY-MM-DD` (UTC) date.
 pub fn parse_date(s: &str) -> Option<i64> {
-    let mut parts = s.trim().splitn(3, '-');
+    let s = s.trim();
+    if s.len() != 10 || !s.bytes().enumerate().all(|(i, b)| if i == 4 || i == 7 { b == b'-' } else { b.is_ascii_digit() }) {
+        return None;
+    }
+    let mut parts = s.splitn(3, '-');
     let y: i64 = parts.next()?.parse().ok()?;
     let m: u32 = parts.next()?.parse().ok()?;
     let d: u32 = parts.next()?.parse().ok()?;
     if !(1..=12).contains(&m) || !(1..=31).contains(&d) {
         return None;
     }
-    Some(days_from_civil(y, m, d) * 86_400)
+    let days = days_from_civil(y, m, d);
+    (y > 0 && civil_from_days(days) == (y, m, d)).then_some(days * 86_400)
+}
+
+fn parse_time(s: &str) -> Option<i64> {
+    let (h, m) = s.split_once(':')?;
+    if h.len() != 2 || m.len() != 2 || !h.bytes().chain(m.bytes()).all(|b| b.is_ascii_digit()) { return None; }
+    let (h, m) = (h.parse::<i64>().ok()?, m.parse::<i64>().ok()?);
+    (h < 24 && m < 60).then_some(h * 3600 + m * 60)
+}
+
+fn format_time(secs: i64) -> String {
+    let mins = secs.rem_euclid(86400) / 60;
+    format!("{:02}:{:02}", mins / 60, mins % 60)
 }
 
 /// Howard Hinnant's days-from-civil.

@@ -378,11 +378,11 @@ pub(super) fn album_page(s: &App, a: usize, p: &Palette) -> El {
             facts = facts.child(fact(role.label(), name_list(&people, p.tx2).key(format!("fact-{}", role.label().to_lowercase())), p));
         }
     }
-    for def in &s.properties.definitions {
-        let values = album.properties.get(def.field);
+    for field in album.properties.fields() {
+        let values = album.properties.get(field);
         if !values.is_empty() {
             has_facts = true;
-            facts = facts.child(fact(&def.name, text(values.join("  ·  ")).key(format!("fact-property-{}", def.field.id)), p));
+            facts = facts.child(fact(s.properties.label(Property::Custom(field)), text(values.join("  ·  ")).key(format!("fact-property-{}", field.id)), p));
         }
     }
     let buttons = col()

@@ -539,17 +539,25 @@ fn album_properties_can_be_defined_edited_and_queried() {
         rt.key(KeyEvent { key: Key::Enter, mods: Mods::default() });
         settle(rt);
     };
+    assert!(rt.find("property-row-1").is_none());
+    click(&mut rt, "property-new");
+    click(&mut rt, "property-1");
+    assert!(rt.find("property-row-2").is_none());
     enter(&mut rt, "Album of the year 2025");
     enter(&mut rt, "Favorite");
     enter(&mut rt, "favorite");
     click(&mut rt, "property-remove-1");
+    click(&mut rt, "property-new");
     click(&mut rt, "property-2");
     enter(&mut rt, "Fall");
-    enter(&mut rt, "Winter");
+    click(&mut rt, "property-value-2");
+    type_text(&mut rt, "Winter");
+    click(&mut rt, "property-submit");
+    click(&mut rt, "property-new");
     click(&mut rt, "property-3");
     enter(&mut rt, "Melancholic");
     click(&mut rt, "property-new");
-    click(&mut rt, "property-kind/multiple");
+    click(&mut rt, "property-kind/list");
     enter(&mut rt, "Occasion");
     enter(&mut rt, "Travel");
     enter(&mut rt, "Morning");
@@ -584,7 +592,7 @@ fn song_views_sort_group_and_search_by_user_defined_album_columns() {
     use crate::app::property_editor::Edit;
     let mut rt = runtime();
     rt.update(|s, _| {
-        let field = s.properties.define(None, "Occasion", false).unwrap();
+        let field = s.properties.define(None, "Occasion", crate::query::property::Kind::Text).unwrap();
         for (album, value) in [("Get Up", "Travel"), ("Spaces", "Morning")] {
             s.open_properties(s.albums().iter().position(|a| a.title == album).unwrap());
             s.edit_property(Edit::Values(field));
@@ -614,4 +622,49 @@ fn song_views_sort_group_and_search_by_user_defined_album_columns() {
     close(&mut rt);
     search_view(&mut rt, "travel");
     assert_eq!(titles(&rt), ["New Jeans", "Super Shy", "ETA", "Cool With You"]);
+}
+
+#[test]
+fn property_table_suggests_only_values_of_the_selected_field_and_removes_rows_per_album() {
+    let mut rt = runtime();
+    let season = rt.state.properties.definitions[1].field;
+    let mood = rt.state.properties.definitions[2].field;
+    rt.update(|s, _| {
+        s.open_properties(0);
+        s.add_property(season);
+        s.change_property("Winter", false);
+        s.add_property(mood);
+        s.change_property("Wistful", false);
+        s.open_properties(1);
+    });
+    settle(&mut rt);
+    click(&mut rt, "property-new");
+    click(&mut rt, "property-2");
+    click(&mut rt, "property-input");
+    type_text(&mut rt, "wi");
+    assert_eq!(rt.state.property_editor.as_ref().unwrap().suggestions(), ["Winter"]);
+    for key in [Key::Down, Key::Enter] {
+        rt.key(KeyEvent { key, mods: Mods::default() });
+        settle(&mut rt);
+    }
+    assert_eq!(rt.state.albums()[1].properties.get(season), ["Winter"]);
+    click(&mut rt, "property-new");
+    assert!(rt.find("property-2").is_none(), "already assigned");
+    click(&mut rt, "property-cancel");
+    click(&mut rt, "property-drop-2");
+    click(&mut rt, "property-confirm");
+    assert!(rt.find("property-row-2").is_none());
+    assert_eq!(rt.state.albums()[0].properties.get(season), ["Winter"]);
+    click(&mut rt, "property-new");
+    click(&mut rt, "property-kind/datetime");
+    click(&mut rt, "property-input");
+    type_text(&mut rt, "First heard");
+    click(&mut rt, "property-submit");
+    click(&mut rt, "property-input");
+    type_text(&mut rt, "invalid");
+    click(&mut rt, "property-submit");
+    assert!(rt.find("property-error").is_some());
+    let f = rt.state.properties.definitions.last().unwrap().field;
+    assert_eq!(f.kind, crate::query::property::Kind::DateTime);
+    assert!(rt.state.albums()[1].properties.get(f).is_empty());
 }

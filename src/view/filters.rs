@@ -117,12 +117,7 @@ fn condition(s: &App, p: &Palette, kit: &Kit, layer: &mut Vec<El>, c: &Condition
 
 fn value_input(s: &App, _p: &Palette, kit: &Kit, c: &Condition, path: &[usize], kind: Kind) -> El {
     let edit = s.filter_edits.get(path).cloned().unwrap_or_else(|| TextEdit::new(c.value.clone()));
-    let placeholder = match kind {
-        Kind::Text | Kind::List => "Value",
-        Kind::Number => "Number",
-        Kind::Duration => "m:ss",
-        Kind::Date => "YYYY-MM-DD",
-    };
+    let placeholder = kind.placeholder();
     let edit_path = path.to_vec();
     let change_path = path.to_vec();
     TextInput::new(&edit)

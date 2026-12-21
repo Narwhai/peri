@@ -10,9 +10,9 @@ only version source; a release tag is that version exactly (`0.1.0`, no `v`).
 
 ### Added
 
-- Album properties: assign Tags, Season, Mood or your own single- and multiple-value properties,
-  then show them as track columns or filter, sort and group views by them. Stored locally
-  in SQLite, never in the music files.
+- Album properties: add rows for Tags, Season, Mood or your own Text, List, Number, Date, Time
+  and Date & time properties. Reuse suggested values, show them as track columns or filter,
+  sort and group views by them. Stored locally in SQLite, never in the music files.
 - The queue panel's header has a Clear button: it empties the queue down to the playing song,
   which keeps playing.
 
