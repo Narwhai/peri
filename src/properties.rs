@@ -118,8 +118,6 @@ CREATE TABLE properties (
     name_key TEXT UNIQUE NOT NULL,
     multiple INTEGER NOT NULL CHECK(multiple IN (0, 1))
 );
-INSERT INTO properties(name, name_key, multiple) VALUES
-    ('Tags', 'tags', 1), ('Season', 'season', 0), ('Mood', 'mood', 0);
 CREATE TABLE album_properties (
     album TEXT NOT NULL,
     property INTEGER NOT NULL REFERENCES properties(id) ON DELETE RESTRICT,
@@ -182,6 +180,10 @@ impl Properties {
                 tx.execute_batch(V1)?;
             }
             tx.execute_batch(V2)?;
+            // Seed only a new library. An empty catalog can also mean the user deleted both defaults.
+            if version == 0 {
+                tx.execute_batch("INSERT INTO properties(name, name_key, kind) VALUES ('Tags','tags','list'), ('Mood','mood','list');")?;
+            }
             tx.commit()?;
         } else if let Some(dir) = dir {
             warning = snapshot(&db, dir).err().map(|e| format!("Couldn't back up album properties: {e}"));
@@ -476,6 +478,23 @@ mod tests {
     }
 
     #[test]
+    fn default_lists_can_both_be_deleted_and_stay_deleted_after_restart() {
+        let dir = std::env::temp_dir().join(format!("peri-property-defaults-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let (mut props, _) = Properties::load(Some(&dir)).unwrap();
+        let defaults = props.definitions.iter().map(|d| (d.name.as_str(), d.field.kind));
+        assert!(defaults.eq([("Tags", Kind::List), ("Mood", Kind::List)]));
+        let [tags, mood] = [props.definitions[0].field, props.definitions[1].field];
+        props.delete_unused(mood).unwrap();
+        props.delete_unused(tags).unwrap();
+        drop(props);
+        let (reopened, _) = Properties::load(Some(&dir)).unwrap();
+        assert!(reopened.definitions.is_empty());
+        drop(reopened);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn deletion_is_blocked_by_assigned_values_and_saved_views() {
         use crate::app::property_editor::Edit;
         let mut s = App::new(Output::Silent, Store::memory());
@@ -518,7 +537,7 @@ mod tests {
             assert!(props.define(None, name, Kind::Text).is_err());
         }
         let album = crate::album::build(&crate::demo_tracks())[0].id();
-        let season = props.definitions[1].field;
+        let season = props.define(None, "Season", Kind::Text).unwrap();
         props.change(&album, season, Change::Set("Winter")).unwrap();
         props
             .db()
@@ -540,7 +559,7 @@ mod tests {
         let id = albums[0].id();
         props.db().unwrap().execute_batch("CREATE TRIGGER fail BEFORE INSERT ON album_fields BEGIN SELECT RAISE(ABORT,'test'); END;").unwrap();
         assert!(props.create("Occasion", Kind::Text, Some(&id)).is_err());
-        assert_eq!(props.definitions.len(), 3);
+        assert_eq!(props.definitions.len(), 2);
         assert_eq!(props.values(&id).fields().count(), 0);
         props.db().unwrap().execute_batch("DROP TRIGGER fail").unwrap();
         let field = props.create("Occasion", Kind::Text, Some(&id)).unwrap();
@@ -581,6 +600,10 @@ mod tests {
         let id = crate::album::build(&crate::demo_tracks())[0].id();
         let db = Connection::open(dir.join("library.db")).unwrap();
         db.execute_batch(V1).unwrap();
+        db.execute_batch(
+            "INSERT INTO properties(name, name_key, multiple) VALUES ('Tags','tags',1), ('Season','season',0), ('Mood','mood',0);",
+        )
+        .unwrap();
         db.execute(
             "INSERT INTO album_properties VALUES (?1,1,'Warm','warm'), (?1,1,'Calm','calm'), (?1,2,'Fall','fall')",
             [serde_json::to_string(&id).unwrap()],

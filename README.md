@@ -105,10 +105,13 @@ For a new name, press **Enter** to create a Text property and start typing its v
 to choose its **Type** first. Use ↑/↓ and Enter or Tab to accept the type. Escape cancels an
 unconfirmed name. Names and types are shared across the library; values belong to the album.
 
+New libraries start with just **Tags** and **Mood**, both Lists. You can delete either one
+when unused. **Season** is an example of a Text property you can add yourself.
+
 | Type | Example | Entry |
 | --- | --- | --- |
-| Text | Season: Winter, Mood: Melancholic | One value |
-| List | Tags: Favorites, Album of the year 2025 | Enter each item separately |
+| Text | Season: Winter | One value |
+| List | Tags: Favorites, Album of the year 2025; Mood: Melancholic, Reflective | Enter each item separately |
 | Number | Rating: 9.5 | Whole or decimal number |
 | Date | Purchased: 2025-12-14 | `YYYY-MM-DD` |
 | Time | Best played at: 22:00 | `HH:MM` (24-hour clock) |

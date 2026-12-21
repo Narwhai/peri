@@ -315,14 +315,16 @@ fn scene_properties(s: &mut App) {
     use query::property::Kind;
     scene_album_page(s);
     s.open_properties(s.open_album().unwrap());
-    let tags = s.properties.definitions[0].field;
+    let tags = s.named_property("Tags").unwrap();
     s.add_property(tags);
     s.change_property("Album of the year 1980", false);
     s.change_property("Favorites", false);
-    for (i, value) in [(1, "Winter"), (2, "Melancholic")] {
-        s.add_property(s.properties.definitions[i].field);
-        s.change_property(value, false);
-    }
+    let season = s.properties.define(None, "Season", Kind::Text).unwrap();
+    s.add_property(season);
+    s.change_property("Winter", false);
+    s.add_property(s.named_property("Mood").unwrap());
+    s.change_property("Melancholic", false);
+    s.change_property("Reflective", false);
     let rating = s.properties.define(None, "Rating", Kind::Number).unwrap();
     s.add_property(rating);
     s.change_property("9.5", false);
@@ -334,7 +336,8 @@ fn scene_properties(s: &mut App) {
 /// A song table with three album properties alongside the file metadata.
 fn scene_property_columns(s: &mut App) {
     scene_library(s);
-    let fields: Vec<_> = s.properties.definitions.iter().map(|d| d.field).collect();
+    let season = s.properties.define(None, "Season", query::property::Kind::Text).unwrap();
+    let fields = [s.named_property("Tags").unwrap(), season, s.named_property("Mood").unwrap()];
     for (a, values) in [
         ["Live", "Autumn", "Intimate"],
         ["Favorites", "Spring", "Calm"],

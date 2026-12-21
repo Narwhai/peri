@@ -548,14 +548,15 @@ fn album_properties_can_be_defined_edited_and_queried() {
     enter(&mut rt, "favorite");
     click(&mut rt, "property-remove-1");
     click(&mut rt, "property-new");
-    click(&mut rt, "property-2");
+    enter(&mut rt, "Season");
     enter(&mut rt, "Fall");
-    click(&mut rt, "property-value-2");
+    click(&mut rt, "property-value-3");
     type_text(&mut rt, "Winter");
     click(&mut rt, "property-submit");
     click(&mut rt, "property-new");
-    click(&mut rt, "property-3");
+    click(&mut rt, "property-2");
     enter(&mut rt, "Melancholic");
+    enter(&mut rt, "Reflective");
     click(&mut rt, "property-new");
     type_text(&mut rt, "Occasion");
     click(&mut rt, "property-type");
@@ -565,7 +566,7 @@ fn album_properties_can_be_defined_edited_and_queried() {
     rt.key(KeyEvent { key: Key::Escape, mods: Mods::default() });
     settle(&mut rt);
     assert!(rt.state.property_editor.is_none());
-    for (id, expected) in [(1, "Album of the year 2025"), (2, "Winter"), (3, "Melancholic"), (4, "Morning  ·  Travel")] {
+    for (id, expected) in [(1, "Album of the year 2025"), (3, "Winter"), (2, "Melancholic  ·  Reflective"), (4, "Morning  ·  Travel")] {
         let key = format!("fact-property-{id}");
         assert_eq!(rt.elements().iter().find(|e| e.key.as_ref() == Some(&key)).and_then(|e| e.text.as_deref()), Some(expected));
     }
@@ -603,7 +604,8 @@ fn song_views_sort_group_and_search_by_user_defined_album_columns() {
     });
     settle(&mut rt);
     click(&mut rt, "columns");
-    click(&mut rt, "column-custom-4");
+    let occasion = rt.state.named_property("Occasion").unwrap();
+    click(&mut rt, &format!("column-custom-{}", occasion.id));
     let close = |rt: &mut Runtime<App>| {
         rt.key(KeyEvent { key: Key::Escape, mods: Mods::default() });
         settle(rt);
@@ -628,8 +630,8 @@ fn song_views_sort_group_and_search_by_user_defined_album_columns() {
 #[test]
 fn property_table_suggests_only_values_of_the_selected_field_and_removes_rows_per_album() {
     let mut rt = runtime();
-    let season = rt.state.properties.definitions[1].field;
-    let mood = rt.state.properties.definitions[2].field;
+    let mood = rt.state.properties.definitions[1].field;
+    let season = rt.state.properties.define(None, "Season", crate::query::property::Kind::Text).unwrap();
     rt.update(|s, _| {
         s.open_properties(0);
         s.add_property(season);
@@ -640,7 +642,7 @@ fn property_table_suggests_only_values_of_the_selected_field_and_removes_rows_pe
     });
     settle(&mut rt);
     click(&mut rt, "property-new");
-    click(&mut rt, "property-2");
+    click(&mut rt, "property-3");
     click(&mut rt, "property-input");
     type_text(&mut rt, "wi");
     assert_eq!(rt.state.property_editor.as_ref().unwrap().suggestions(), ["Winter"]);
@@ -650,11 +652,11 @@ fn property_table_suggests_only_values_of_the_selected_field_and_removes_rows_pe
     }
     assert_eq!(rt.state.albums()[1].properties.get(season), ["Winter"]);
     click(&mut rt, "property-new");
-    assert!(rt.find("property-2").is_none(), "already assigned");
+    assert!(rt.find("property-3").is_none(), "already assigned");
     click(&mut rt, "property-cancel");
-    click(&mut rt, "property-drop-2");
+    click(&mut rt, "property-drop-3");
     click(&mut rt, "property-confirm");
-    assert!(rt.find("property-row-2").is_none());
+    assert!(rt.find("property-row-3").is_none());
     assert_eq!(rt.state.albums()[0].properties.get(season), ["Winter"]);
     click(&mut rt, "property-new");
     type_text(&mut rt, "First heard");
@@ -674,6 +676,25 @@ fn press(rt: &mut Runtime<App>, key: Key) {
 }
 
 #[test]
+fn both_default_properties_can_be_deleted_from_the_picker() {
+    let mut rt = runtime();
+    rt.update(|s, _| s.open_properties(0));
+    settle(&mut rt);
+    for id in [1, 2] {
+        click(&mut rt, "property-new");
+        click(&mut rt, &format!("property-edit-{id}"));
+        click(&mut rt, "property-delete");
+        assert!(!rt.state.properties.definitions.iter().any(|d| d.field.id == id));
+    }
+    click(&mut rt, "property-new");
+    assert!(rt.find("property-menu").is_none());
+    type_text(&mut rt, "Season");
+    press(&mut rt, Key::Enter);
+    assert_eq!(rt.state.properties.definitions.len(), 1);
+    assert_eq!(rt.state.properties.definitions[0].name, "Season");
+}
+
+#[test]
 fn property_name_filters_and_advances_without_an_extra_click() {
     let mut rt = runtime();
     rt.update(|s, _| s.open_properties(1));
@@ -681,30 +702,30 @@ fn property_name_filters_and_advances_without_an_extra_click() {
     click(&mut rt, "property-new");
     assert!(rt.find("property-1").is_some() && rt.find("property-2").is_some());
     assert!(rt.find("property-submit").is_none());
-    type_text(&mut rt, "eAS");
+    type_text(&mut rt, "oO");
     assert!(rt.find("property-1").is_none() && rt.find("property-2").is_some());
     press(&mut rt, Key::Down);
     press(&mut rt, Key::Enter);
     assert!(rt.find("property-menu").is_none());
-    type_text(&mut rt, "Spring");
+    type_text(&mut rt, "Calm");
     press(&mut rt, Key::Enter);
-    let season = rt.state.properties.definitions[1].field;
-    assert_eq!(rt.state.albums()[1].properties.get(season), ["Spring"]);
+    let mood = rt.state.properties.definitions[1].field;
+    assert_eq!(rt.state.albums()[1].properties.get(mood), ["Calm"]);
 
     click(&mut rt, "property-new");
-    type_text(&mut rt, "sEASON");
+    type_text(&mut rt, "mOOD");
     press(&mut rt, Key::Tab);
     assert_eq!(rt.state.albums()[1].properties.fields().count(), 1);
-    assert_eq!(rt.state.properties.definitions.len(), 3);
-    assert_eq!(rt.state.albums()[1].properties.get(season), ["Spring"]);
+    assert_eq!(rt.state.properties.definitions.len(), 2);
+    assert_eq!(rt.state.albums()[1].properties.get(mood), ["Calm"]);
 
     click(&mut rt, "property-new");
-    type_text(&mut rt, "mOoD");
+    type_text(&mut rt, "tAgS");
     press(&mut rt, Key::Tab);
     assert!(rt.find("property-type").is_none());
-    type_text(&mut rt, "Happy");
+    type_text(&mut rt, "Favorites");
     press(&mut rt, Key::Enter);
-    assert_eq!(rt.state.albums()[1].properties.get(rt.state.properties.definitions[2].field), ["Happy"]);
+    assert_eq!(rt.state.albums()[1].properties.get(rt.state.properties.definitions[0].field), ["Favorites"]);
 }
 
 #[test]
@@ -721,13 +742,13 @@ fn property_creation_by_enter_or_tab_and_cancellation_are_inline() {
     assert!(rt.find("property-error").is_some());
     press(&mut rt, Key::Escape);
     assert!(rt.find("property-new").is_some());
-    assert_eq!(rt.state.properties.definitions.len(), 3);
+    assert_eq!(rt.state.properties.definitions.len(), 2);
     assert_eq!(rt.state.albums()[0].properties.fields().count(), 0);
 
     click(&mut rt, "property-new");
     type_text(&mut rt, "Source");
     press(&mut rt, Key::Enter);
-    let source = rt.state.properties.definitions[3].field;
+    let source = rt.state.named_property("Source").unwrap();
     assert_eq!(source.kind, Kind::Text);
     assert!(rt.state.albums()[0].properties.fields().eq([source]));
     type_text(&mut rt, "Vinyl");
@@ -740,7 +761,7 @@ fn property_creation_by_enter_or_tab_and_cancellation_are_inline() {
     assert!(rt.find("property-kind/list").is_some());
     press(&mut rt, Key::Down);
     press(&mut rt, Key::Tab);
-    let occasion = rt.state.properties.definitions[4].field;
+    let occasion = rt.state.named_property("Occasion").unwrap();
     assert_eq!(occasion.kind, Kind::List);
     type_text(&mut rt, "Travel");
     press(&mut rt, Key::Enter);
@@ -754,7 +775,7 @@ fn property_creation_by_enter_or_tab_and_cancellation_are_inline() {
     click(&mut rt, "property-type");
     click(&mut rt, "property-kind/number");
     press(&mut rt, Key::Enter);
-    let score = rt.state.properties.definitions[5].field;
+    let score = rt.state.named_property("Score").unwrap();
     assert_eq!(score.kind, Kind::Number);
     assert_eq!(rt.state.albums()[0].properties.get(score), ["9.5"]);
 }

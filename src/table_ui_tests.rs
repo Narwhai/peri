@@ -448,12 +448,12 @@ fn personal_columns_follow_album_edits_and_keep_independent_widths() {
     let dance = idx(&rt, "The Dance #1");
     let album = rt.state.album_of(dance).unwrap();
     let tags = rt.state.properties.definitions[0].field;
-    let season = rt.state.properties.definitions[1].field;
+    let mood = rt.state.properties.definitions[1].field;
     click(&mut rt, "columns");
     toggle_column(&mut rt, "column-custom-1");
     toggle_column(&mut rt, "column-custom-2");
     drag_vertical(&mut rt, "column-custom-2-handle", -32.0);
-    assert!(rt.state.shown_columns().ends_with(&[Property::Custom(season), Property::Custom(tags)]));
+    assert!(rt.state.shown_columns().ends_with(&[Property::Custom(mood), Property::Custom(tags)]));
     key(&mut rt, Key::Escape);
     let before = rt.state.list_fits()[&Property::Custom(tags)];
     rt.update(|s, _| {
@@ -461,10 +461,10 @@ fn personal_columns_follow_album_edits_and_keep_independent_widths() {
         s.add_property(tags);
         s.change_property("Favorite", false);
         s.change_property("Album of the year", false);
-        s.edit_property(Edit::Values(season));
-        s.change_property("Winter", false);
-        s.edit_property(Edit::Rename(season));
-        s.property_editor.as_mut().unwrap().input = rune::TextEdit::new("Listening season");
+        s.edit_property(Edit::Values(mood));
+        s.change_property("Calm", false);
+        s.edit_property(Edit::Rename(mood));
+        s.property_editor.as_mut().unwrap().input = rune::TextEdit::new("Listening mood");
         s.submit_property();
     });
     settle(&mut rt);
@@ -473,13 +473,13 @@ fn personal_columns_follow_album_edits_and_keep_independent_widths() {
     for &i in &rt.state.albums()[album].tracks {
         let row = row_key(i, None);
         assert_eq!(cell(&rt, &row, "col-custom-1").as_deref(), Some("Album of the year, Favorite"));
-        assert_eq!(cell(&rt, &row, "col-custom-2").as_deref(), Some("Winter"));
+        assert_eq!(cell(&rt, &row, "col-custom-2").as_deref(), Some("Calm"));
     }
     assert_eq!(cell(&rt, &row_key(idx(&rt, "ETA"), None), "col-custom-1").as_deref(), Some(""));
-    assert!(rt.elements().iter().any(|e| e.path.contains("table-header-col-custom-2/") && e.text.as_deref() == Some("Listening season")));
+    assert!(rt.elements().iter().any(|e| e.path.contains("table-header-col-custom-2/") && e.text.as_deref() == Some("Listening mood")));
     drag(&mut rt, "table-header-col-custom-1-resize", 20.0);
     right_click(&mut rt, "table-header-col-custom-2");
-    choose(&mut rt, "Fit Listening season to content");
+    choose(&mut rt, "Fit Listening mood to content");
     assert_eq!(rt.state.shown_widths().len(), 2);
     assert!(rt.state.error.is_none(), "{:?}", rt.state.error);
     click(&mut rt, &format!("album:{dance}"));
