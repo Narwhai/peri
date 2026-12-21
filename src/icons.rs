@@ -111,6 +111,7 @@ line_icon!(VIEWS, "rm-views", "M3 5 H21 V19 H3 Z", "M3 10 H21", "M9 10 V19");
 line_icon!(SORT, "rm-sort", "M7 4 V20", "M3.5 16.5 L7 20 L10.5 16.5", "M17 20 V4", "M13.5 7.5 L17 4 L20.5 7.5");
 line_icon!(GROUP, "rm-group", "M4 5 H20 V10 H4 Z", "M4 14 H20 V19 H4 Z");
 line_icon!(FILTER, "rm-filter", "M3 6 H21", "M7 12 H17", "M10 18 H14");
+line_icon!(TAG, "rm-tag", "M3 3 H12 L21 12 L12 21 L3 12 Z", "M8 7.5 A0.5 0.5 0 1 1 7.99 7.5");
 line_icon!(PLUS, "rm-plus", "M12 5 V19", "M5 12 H19");
 line_icon!(TRASH, "rm-trash", "M4 7 H20", "M9 7 V4.5 H15 V7", "M6 7 L7 20 H17 L18 7", "M10 11 V16", "M14 11 V16");
 line_icon!(EDIT, "rm-edit", "M4 20 H8 L19 9 L15 5 L4 16 Z", "M13 7 L17 11");

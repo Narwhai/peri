@@ -72,6 +72,7 @@ pub const UNKNOWN_ARTIST: &str = "Unknown artist";
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Album {
+    pub properties: std::sync::Arc<crate::properties::Values>,
     pub title: String,
     /// The album artist, else the first track's artists; `None` when no song names any.
     pub artist: Option<String>,
@@ -139,7 +140,7 @@ impl Album {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub struct AlbumId {
     artist: String,
     title: String,
@@ -149,6 +150,7 @@ pub struct AlbumId {
 impl Record for Album {
     fn value(&self, p: Property) -> Value {
         match p {
+            Property::Custom(field) => self.properties.value(field),
             Property::Title | Property::Album => Value::Text(self.title.clone()),
             Property::AlbumArtist => list(&self.album_artists),
             Property::Artist => list(&self.artists),
@@ -200,6 +202,7 @@ pub fn build(tracks: &[Track]) -> Vec<Album> {
         let key = (artist.as_deref().unwrap_or_default().to_lowercase(), title.map(str::to_lowercase).unwrap_or_default(), year);
         let at = *index.entry(key).or_insert_with(|| {
             albums.push(Album {
+                properties: Default::default(),
                 title: title.unwrap_or(UNKNOWN_ALBUM).to_string(),
                 artist: artist.clone(),
                 album_artists: if t.album_artists.is_empty() { t.artists.iter().filter(|a| !t.featured.contains(a)).cloned().collect() } else { t.album_artists.clone() },

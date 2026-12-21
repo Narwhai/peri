@@ -31,6 +31,8 @@ pub struct TaggedArtists {
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Track {
+    /// Read-only for queries, linked after album grouping.
+    pub album_properties: std::sync::Arc<crate::properties::Values>,
     pub path: PathBuf,
     pub title: String,
     /// Every artist of the song, main then featured, one per act. [`crate::credits::resolve`]
@@ -247,6 +249,7 @@ fn read_track(path: PathBuf) -> Track {
         path,
         plays: 0,
         last_played: None,
+        album_properties: Default::default(),
         ..Track::default()
     }
 }

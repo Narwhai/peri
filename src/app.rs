@@ -1,5 +1,7 @@
 //! The player's state and everything that changes it: library scans, playback, the queue.
 
+pub mod property_editor;
+
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -232,6 +234,8 @@ pub struct App {
     tracks: Vec<Track>,
     /// The library gathered into albums, in library order.
     albums: Vec<Album>,
+    pub properties: crate::properties::Properties,
+    pub property_editor: Option<property_editor::PropertyEditor>,
     /// For each track, the index in `albums` of the album it is on; see `album_of`.
     album_index: Vec<Option<usize>>,
     /// Bumped whenever the tracks, albums or relations change; page models are keyed by it.
@@ -433,6 +437,7 @@ impl App {
         };
         let stale_session = lastfm.as_ref().is_some_and(|s| s.session.is_some());
         let (plays, plays_error) = store.plays();
+        let (properties, properties_error) = crate::properties::Properties::open(store.data_dir());
         // Headless runs and tests never reach the network: a pasted link isn't downloaded.
         let fetch: crate::pictures::Fetch = match output {
             Output::Silent => std::sync::Arc::new(crate::pictures::no_downloads),
@@ -493,6 +498,8 @@ impl App {
         let mut app = App {
             tracks: Vec::new(),
             albums: Vec::new(),
+            properties,
+            property_editor: None,
             album_index: Vec::new(),
             data_version: 0,
             pages: Pages::default(),
@@ -570,7 +577,7 @@ impl App {
             volume_before_drag: None,
             shuffle: false,
             repeat: Repeat::Off,
-            error: relations_error.clone().or(lastfm_error).or(plays_error).or(graph_error).or(tab_error).or(theme_error).or(appearance_error).or(unlistened_error).or(top_window_error).or(discover_error).or(queue_error).or(queue_replace_error).or(queue_pinned_error).or(pictures_error),
+            error: relations_error.clone().or(lastfm_error).or(plays_error).or(graph_error).or(tab_error).or(theme_error).or(appearance_error).or(unlistened_error).or(top_window_error).or(discover_error).or(queue_error).or(queue_replace_error).or(queue_pinned_error).or(pictures_error).or(properties_error),
             scan: None,
             drop_hover: false,
             pictures,
@@ -862,6 +869,11 @@ impl App {
                 self.filtered = searched.order.iter().flat_map(|&a| self.albums[a].tracks.iter().copied()).collect();
                 self.shown_albums = searched.order;
                 self.sections = searched.sections;
+            }
+        }
+        if let Some(group) = view.group_by && let Property::Custom(_) = group.property {
+            for section in self.sections.iter_mut().filter(|section| section.value.is_none()) {
+                section.title = format!("No {}", self.properties.label(group.property).to_lowercase());
             }
         }
         self.view_matches = matches;
@@ -1770,8 +1782,10 @@ impl App {
         self.albums = album::build(&self.tracks);
         self.data_version = self.data_version.wrapping_add(1);
         self.album_index = vec![None; self.tracks.len()];
-        for (a, entry) in self.albums.iter().enumerate() {
+        for (a, entry) in self.albums.iter_mut().enumerate() {
+            entry.properties = self.properties.values(&entry.id());
             for &t in &entry.tracks {
+                self.tracks[t].album_properties = entry.properties.clone();
                 if let Some(slot) = self.album_index.get_mut(t).filter(|s| s.is_none()) {
                     *slot = Some(a);
                 }

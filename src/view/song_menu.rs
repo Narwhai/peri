@@ -33,5 +33,8 @@ pub(super) fn song_menu(s: &App, kit: &Kit, zoom: f32, layer: &mut Vec<El>) {
             s.show_details(i, tx);
         }));
     }
+    if let SongMenuTarget::Album(a) = target && !s.albums()[a].unknown {
+        menu = menu.separator().item(MenuItem::new("Album properties…").on_select_tx(move |s: &mut App, _| s.open_properties(a)));
+    }
     menu.on_close(|s: &mut App| s.song_menu = None).build(kit, layer);
 }

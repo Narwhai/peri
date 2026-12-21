@@ -198,9 +198,9 @@ impl Condition {
     }
 
     /// One line, e.g. `Year ≥ 2000`, for chips and summaries.
-    pub fn summary(&self) -> String {
+    pub fn summary<'a>(&self, label: &impl Fn(Property) -> &'a str) -> String {
         let kind = self.property.kind();
-        let mut s = format!("{} {}", self.property.label(), self.op.label(kind));
+        let mut s = format!("{} {}", label(self.property), self.op.label(kind));
         if self.op.takes_value() {
             let v = self.value.trim();
             s.push(' ');
@@ -251,23 +251,30 @@ impl Group {
     }
 
     /// The group as one line for a tooltip, e.g. `Year ≥ 2000 and (Genre has Jazz or …)`.
-    pub fn summary(&self) -> String {
+    pub fn summary<'a>(&self, label: &impl Fn(Property) -> &'a str) -> String {
         let join = match self.conjunction {
             Conjunction::And => " and ",
             Conjunction::Or | Conjunction::Not => " or ",
         };
         let parts: Vec<String> = self.children.iter().map(|n| match n {
-            Node::Condition(c) => c.summary(),
-            Node::Group(g) => format!("({})", g.summary()),
+            Node::Condition(c) => c.summary(label),
+            Node::Group(g) => format!("({})", g.summary(label)),
         }).collect();
         let body = parts.join(join);
         if self.conjunction == Conjunction::Not { format!("not ({body})") } else { body }
     }
 
+    pub fn uses(&self, property: Property) -> bool {
+        self.children.iter().any(|n| match n {
+            Node::Condition(c) => c.property == property,
+            Node::Group(g) => g.uses(property),
+        })
+    }
+
     /// Drops conditions on properties outside `keep`, and groups left empty by it.
-    pub fn retain_properties(&mut self, keep: &[Property]) {
+    pub fn retain_properties(&mut self, keep: &impl Fn(Property) -> bool) {
         self.children.retain_mut(|n| match n {
-            Node::Condition(c) => keep.contains(&c.property),
+            Node::Condition(c) => keep(c.property),
             Node::Group(g) => {
                 g.retain_properties(keep);
                 !g.children.is_empty()

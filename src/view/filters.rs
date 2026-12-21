@@ -127,7 +127,7 @@ fn value_input(s: &App, _p: &Palette, kit: &Kit, c: &Condition, path: &[usize], 
     let change_path = path.to_vec();
     TextInput::new(&edit)
         .placeholder(placeholder)
-        .label(format!("{} value", c.property.label()))
+        .label(format!("{} value", s.properties.label(c.property)))
         .width(None)
         .invalid(c.is_invalid())
         .on_edit(move |s: &mut App| {

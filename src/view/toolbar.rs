@@ -26,10 +26,10 @@ pub(super) fn toolbar(s: &App, width: Option<f32>, p: &Palette, kit: &Kit, layer
     let views = views_menu(s, p, kit, layer);
     let sort_label = match view.sorts.len() {
         0 => "Sort".to_string(),
-        1 => format!("Sort: {}", view.sorts[0].property.label()),
+        1 => format!("Sort: {}", s.properties.label(view.sorts[0].property)),
         n => format!("Sort: {n}"),
     };
-    let group_label = view.group_by.map_or("Group".to_string(), |g| format!("Group: {}", g.property.label()));
+    let group_label = view.group_by.map_or("Group".to_string(), |g| format!("Group: {}", s.properties.label(g.property)));
     let filter_label = match view.filter.condition_count() {
         0 => "Filter".to_string(),
         1 => "1 filter".to_string(),
@@ -43,7 +43,7 @@ pub(super) fn toolbar(s: &App, width: Option<f32>, p: &Palette, kit: &Kit, layer
         kit,
         layer,
         Panel::Filter,
-        tool_button("filter", compact, &icons::FILTER, filter_label, view.filter.condition_count() > 0, filter_open, p).help(if view.filter.children.is_empty() { "Filter songs".to_string() } else { view.filter.summary() }),
+        tool_button("filter", compact, &icons::FILTER, filter_label, view.filter.condition_count() > 0, filter_open, p).help(if view.filter.children.is_empty() { "Filter songs".to_string() } else { view.filter.summary(&|p| s.properties.label(p)) }),
         |layer| super::filters::filter_body(s, p, kit, layer),
     );
     let columns_label = format!("Columns: {}", s.shown_columns().len());
@@ -490,7 +490,7 @@ fn sort_body<'a>(s: &'a App, p: &'a Palette, kit: &'a Kit) -> impl FnOnce(&mut V
             }));
             body = body.child(r);
         }
-        let unused = Property::for_mode(view.mode).iter().copied().find(|p| !view.sorts.iter().any(|s| s.property == *p));
+        let unused = available_properties(s).find(|p| !view.sorts.iter().any(|s| s.property == *p));
         if let Some(next) = unused {
             body = body.child(menu_row("add-sort", &icons::PLUS, "Add sort", p).on_press(move |s: &mut App| {
                 s.views.active_mut().sorts.push(Sort { property: next, direction: Direction::Asc });
@@ -792,11 +792,17 @@ pub(super) fn reorder_handle(key: String, list: ReorderList, n: usize, p: &Palet
 
 // Shared pieces
 
+fn available_properties(s: &App) -> impl Iterator<Item = Property> + '_ {
+    Property::for_mode(s.mode()).iter().copied().chain(s.properties.definitions.iter().map(|d| Property::Custom(d.field)))
+}
+
 /// A select over every property; `set` applies the choice before the views save.
 pub(super) fn property_select(s: &App, kit: &Kit, layer: &mut Vec<El>, key: String, current: Property, set: impl Fn(&mut App, Property) + Clone + 'static) -> El {
-    let labels: Vec<&str> = Property::for_mode(s.mode()).iter().map(|p| p.label()).collect();
-    select(s, kit, layer, key, &labels, current.label(), 128.0, move |s, label| {
-        if let Some(prop) = Property::from_label(label) {
+    // Keep personal properties visible without scrolling past every credit role.
+    let labels: Vec<&str> = s.properties.definitions.iter().map(|d| d.name.as_str()).chain(Property::for_mode(s.mode()).iter().map(|p| p.label())).collect();
+    select(s, kit, layer, key, &labels, s.properties.label(current), 128.0, move |s, label| {
+        let chosen = Property::from_label(label).or_else(|| s.properties.definitions.iter().find(|d| d.name == label).map(|d| Property::Custom(d.field)));
+        if let Some(prop) = chosen {
             set(s, prop);
             s.views_changed();
         }

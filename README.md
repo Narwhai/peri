@@ -94,6 +94,25 @@ On Linux, building needs `libxkbcommon`, `wayland` and `alsa-lib` (PipeWire work
 - **Copies:** copies of one song share its plays. They match by MusicBrainz recording ID, else artist, title and album ignoring case, else the file path.
 - **Saved:** each play is a line (time, path, recording ID, artist, title, album) appended to `plays.jsonl` next to `prefs.json`. Counts are tallied from it at launch. A line that can't be read is skipped and reported. Headless runs and tests keep plays in memory.
 
+## Album properties
+
+Open **Properties** on an album page, or right-click a card and choose **Album properties…**.
+Pick a property, type a value and press Enter, or pick one used on another album. Click × on a
+value to remove it. Changes save immediately, without ever editing the music files.
+
+- **Season** and **Mood** take one value each, such as *Winter* and *Melancholic*. Setting another replaces it.
+- **Tags** takes several values, such as *Album of the year 2025* and *Favorites*. Enter each separately. Names and values ignore case when matching. `/` is reserved.
+- **New property** adds a named one- or multiple-value property across your library. The pencil renames it without breaking views, or deletes it if no album or view uses it.
+- Use **Filter**, **Sort** or **Group** in a view. Try *Season is Winter* and *Mood is Melancholic*, or group by *Tags* to see an album under each tag. Songs inherit these values for queries; you can only edit them on albums.
+
+Properties use the same album artist, title and year as Peri's album cards. Moving files or
+rescanning keeps them. Changing that identifying metadata can create a different album; the old
+values stay with the old identity. “Unknown album” collections can't have properties.
+
+Definitions and values live in SQLite `library.db` beside `prefs.json`. Removing a library
+folder doesn't erase them. On opening an existing database Peri takes up to one snapshot per
+UTC day in `library-backups/` and keeps the last seven. Headless scenes use an in-memory database.
+
 ## Views, filters and grouping
 
 A view is a saved query over the library: a filter, sorts and an optional grouping (the design follows Obsidian's [Bases](https://help.obsidian.md/bases/views)). By default a view lists every song in a flat list. Change it from the toolbar under the header:
@@ -225,7 +244,7 @@ cargo test                                                   # unit + headless U
 PERI_MUSIC_DIR=~/Music cargo test --release real_library -- --ignored --nocapture
 PERI_MUSIC_FILE=song.flac cargo test --release real_output -- --ignored   # plays muted
 PERI_MUSIC_DIR=~/Music cargo test --release real_library_groups -- --ignored --nocapture
-cargo run -- --snap out.png --scene playing --theme light    # scenes: library playing search error grouped filter views sort albums album-list album artist related link label collab graph home queue queue-pinned
+cargo run -- --snap out.png --scene playing --theme light    # scenes: library playing search error grouped filter views sort albums album-list album properties artist related link label collab graph home queue queue-pinned
 ```
 
 Headless runs (`--snap`, `--script`, `--tree`) never open the audio device and keep views in memory.

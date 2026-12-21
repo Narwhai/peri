@@ -367,15 +367,22 @@ pub(super) fn album_page(s: &App, a: usize, p: &Palette) -> El {
         .child(text(back_label(s)).font(TITLE).color(p.tx2));
     let mut facts = col().key("facts").gap(4.0).grow(1.0).shrink();
     let featured: Vec<(String, Vec<String>)> = album.featured.iter().map(|f| (f.clone(), Vec::new())).collect();
-    let mut has_credits = !featured.is_empty();
+    let mut has_facts = !featured.is_empty();
     if !featured.is_empty() {
         facts = facts.child(fact("Featuring", name_list(&featured, p.tx2).key("fact-featuring"), p));
     }
     for role in Role::ALL {
         let people = credits::people(&album.credits, role);
         if !people.is_empty() {
-            has_credits = true;
+            has_facts = true;
             facts = facts.child(fact(role.label(), name_list(&people, p.tx2).key(format!("fact-{}", role.label().to_lowercase())), p));
+        }
+    }
+    for def in &s.properties.definitions {
+        let values = album.properties.get(def.field);
+        if !values.is_empty() {
+            has_facts = true;
+            facts = facts.child(fact(&def.name, text(values.join("  ·  ")).key(format!("fact-property-{}", def.field.id)), p));
         }
     }
     let buttons = col()
@@ -384,10 +391,11 @@ pub(super) fn album_page(s: &App, a: usize, p: &Palette) -> El {
         .self_start()
         .items_stretch()
         .child(play_toggle(s, a, p))
-        .child(small_tinted_button("page-shuffle", &icons::SHUFFLE, "Shuffle", p).justify_center().on_press_tx(move |s: &mut App, tx| s.shuffle_album(a, tx)));
+        .child(small_tinted_button("page-shuffle", &icons::SHUFFLE, "Shuffle", p).justify_center().on_press_tx(move |s: &mut App, tx| s.shuffle_album(a, tx)))
+        .children((!album.unknown).then(|| small_tinted_button("page-properties", &icons::TAG, "Properties", p).justify_center().on_press(move |s: &mut App| s.open_properties(a))));
     // The buttons, then a rule as tall as the credits beside it, then the credits.
     let mut actions = row().key("page-actions").gap(20.0).items_stretch().child(buttons);
-    if has_credits {
+    if has_facts {
         actions = actions.child(el().key("page-divider").w(1.0).fill(p.ui.alpha(0.9))).child(facts);
     }
     let head = col()
@@ -462,7 +470,7 @@ fn release_line(year: Option<u32>, label: &str, p: &Palette) -> El {
 }
 
 fn fact(label: &str, value: El, p: &Palette) -> El {
-    row().gap(10.0).items_start().child(text(label.to_string()).font(SMALL).color(p.tx3).w(64.0)).child(value.font(SMALL).color(p.tx2).wrap().grow(1.0).shrink())
+    row().gap(10.0).items_start().child(text(label.to_string()).font(SMALL).color(p.tx3).w(64.0).wrap()).child(value.font(SMALL).color(p.tx2).wrap().grow(1.0).shrink())
 }
 
 /// "More by {artist}": the artist's other albums, newest first, as a scrolling row of covers.

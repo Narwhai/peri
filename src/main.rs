@@ -26,6 +26,7 @@ mod palette;
 mod people;
 mod pictures;
 mod plays;
+mod properties;
 mod queue;
 mod relations;
 mod search;
@@ -310,6 +311,13 @@ fn scene_collab(s: &mut App) {
     s.page = app::Page::Collab(vec!["Armand Hammer".into(), "The Alchemist".into()]);
 }
 
+fn scene_properties(s: &mut App) {
+    scene_album_page(s);
+    s.open_properties(s.open_album().unwrap());
+    s.change_property("Album of the year 1980", false);
+    s.change_property("Favorites", false);
+}
+
 fn scene_album_page(s: &mut App) {
     album_view(s, Layout::Grid);
     let a = s.albums().iter().position(|a| a.title == "Day of Radiance").expect("demo has Day of Radiance");
@@ -411,6 +419,7 @@ fn main() {
             ("albums", scene_album_grid),
             ("album-list", scene_album_list),
             ("album", scene_album_page),
+            ("properties", scene_properties),
             ("artist", scene_artist),
             ("credits", scene_credits),
             ("related", scene_related),

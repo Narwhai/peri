@@ -26,6 +26,7 @@ pub trait Record {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Property {
+    Custom(crate::properties::Field),
     Title,
     Artist,
     Featured,
@@ -184,12 +185,14 @@ impl Property {
             | Property::Added
             | Property::Tracks
             | Property::Plays
+            | Property::Custom(_)
             | Property::LastPlayed => return None,
         })
     }
 
     pub fn label(self) -> &'static str {
         match self {
+            Property::Custom(_) => "Property", // The display name lives in the profile.
             Property::Title => "Title",
             Property::Artist => "Artist",
             Property::Featured => "Featured artist",
@@ -228,6 +231,7 @@ impl Property {
 
     pub fn kind(self) -> Kind {
         match self {
+            Property::Custom(field) => if field.multiple { Kind::List } else { Kind::Text },
             Property::Title | Property::Album | Property::ReleaseType | Property::Label | Property::Format | Property::Folder => Kind::Text,
             Property::Artist | Property::Featured | Property::AlbumArtist | Property::Genre => Kind::List,
             Property::Composer
@@ -254,6 +258,7 @@ impl Property {
     /// A song's value.
     pub(crate) fn track_value(self, t: &Track) -> Value {
         match self {
+            Property::Custom(field) => t.album_properties.value(field),
             Property::Title => Value::Text(t.title.clone()),
             Property::Artist => list(&t.artists),
             Property::Featured => list(&t.featured),

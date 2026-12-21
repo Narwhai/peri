@@ -158,7 +158,7 @@ fn a_filter_reads_as_one_line() {
             Node::Group(Group { conjunction: Conjunction::Or, children: vec![cond(Property::Genre, Operator::Has, "Jazz"), cond(Property::Title, Operator::IsEmpty, "")] }),
         ],
     };
-    assert_eq!(g.summary(), "Year ≥ 2000 and (Genre has Jazz or Title is empty)");
+    assert_eq!(g.summary(&Property::label), "Year ≥ 2000 and (Genre has Jazz or Title is empty)");
 }
 
 #[test]

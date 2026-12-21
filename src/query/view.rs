@@ -120,11 +120,12 @@ impl View {
     pub fn set_mode(&mut self, mode: Mode) {
         self.mode = mode;
         let keep = Property::for_mode(mode);
-        self.sorts.retain(|s| keep.contains(&s.property));
-        if self.group_by.is_some_and(|g| !keep.contains(&g.property)) {
+        let available = |p| matches!(p, Property::Custom(_)) || keep.contains(&p);
+        self.sorts.retain(|s| available(s.property));
+        if self.group_by.is_some_and(|g| !available(g.property)) {
             self.group_by = None;
         }
-        self.filter.retain_properties(keep);
+        self.filter.retain_properties(&available);
     }
 }
 

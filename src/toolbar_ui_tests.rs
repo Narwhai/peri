@@ -526,3 +526,55 @@ fn a_searched_album_cards_play_button_still_plays_the_whole_album() {
     }
     assert_eq!(played, whole, "all three songs, though only two match");
 }
+
+#[test]
+fn album_properties_can_be_defined_edited_and_queried() {
+    let mut rt = runtime();
+    click(&mut rt, "mode/albums");
+    click(&mut rt, "a1");
+    click(&mut rt, "page-properties");
+    let enter = |rt: &mut Runtime<App>, value: &str| {
+        click(rt, "property-input");
+        type_text(rt, value);
+        rt.key(KeyEvent { key: Key::Enter, mods: Mods::default() });
+        settle(rt);
+    };
+    enter(&mut rt, "Album of the year 2025");
+    enter(&mut rt, "Favorite");
+    enter(&mut rt, "favorite");
+    click(&mut rt, "property-remove-1");
+    click(&mut rt, "property-2");
+    enter(&mut rt, "Fall");
+    enter(&mut rt, "Winter");
+    click(&mut rt, "property-3");
+    enter(&mut rt, "Melancholic");
+    click(&mut rt, "property-new");
+    click(&mut rt, "property-kind/multiple");
+    enter(&mut rt, "Occasion");
+    enter(&mut rt, "Travel");
+    enter(&mut rt, "Morning");
+    rt.key(KeyEvent { key: Key::Escape, mods: Mods::default() });
+    settle(&mut rt);
+    assert!(rt.state.property_editor.is_none());
+    for (id, expected) in [(1, "Album of the year 2025"), (2, "Winter"), (3, "Melancholic"), (4, "Morning  ·  Travel")] {
+        let key = format!("fact-property-{id}");
+        assert_eq!(rt.elements().iter().find(|e| e.key.as_ref() == Some(&key)).and_then(|e| e.text.as_deref()), Some(expected));
+    }
+    click(&mut rt, "back");
+    click(&mut rt, "group");
+    click(&mut rt, "add-group");
+    choose(&mut rt, "group-prop", "Occasion");
+    assert_eq!(rt.state.sections.iter().map(|s| s.title.as_str()).collect::<Vec<_>>(), ["Morning", "Travel", "No occasion"]);
+    rt.key(KeyEvent { key: Key::Escape, mods: Mods::default() });
+    settle(&mut rt);
+    click(&mut rt, "filter");
+    click(&mut rt, "add-filter");
+    choose(&mut rt, "cond-0-prop", "Tags");
+    click(&mut rt, "cond-0-value");
+    type_text(&mut rt, "album of the year 2025");
+    assert_eq!(rt.state.shown_albums, [1]);
+    rt.key(KeyEvent { key: Key::Escape, mods: Mods::default() });
+    settle(&mut rt);
+    click(&mut rt, "mode/songs");
+    assert_eq!(rt.state.filtered, rt.state.albums()[1].tracks, "the songs inherit their album's properties");
+}

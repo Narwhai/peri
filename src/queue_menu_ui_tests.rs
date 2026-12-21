@@ -181,3 +181,22 @@ fn the_menu_opens_at_the_pointer_when_the_app_is_zoomed() {
     let at_y = (menu[1] - y).abs() < 1.0 || (menu[1] + menu[3] - y).abs() < 1.0;
     assert!(at_y, "menu {menu:?} touches the pointer's y {y}");
 }
+
+#[test]
+fn properties_open_from_album_cards_and_suggest_existing_values() {
+    let mut rt = runtime();
+    click(&mut rt, "mode/albums");
+    right_click(&mut rt, "a1");
+    choose(&mut rt, "Album properties…");
+    assert!(has(&rt, "property-input"));
+    rt.update(|s, _| s.change_property("Favorites", false));
+    press_key(&mut rt, Key::Escape);
+    right_click(&mut rt, "a2");
+    choose(&mut rt, "Album properties…");
+    click(&mut rt, "property-choice-0");
+    let tags = rt.state.properties.definitions[0].field;
+    assert_eq!(rt.state.albums()[2].properties.get(tags), ["Favorites"]);
+    click(&mut rt, "property-remove-0");
+    assert!(rt.state.albums()[2].properties.get(tags).is_empty());
+    assert_eq!(rt.state.albums()[1].properties.get(tags), ["Favorites"]);
+}
