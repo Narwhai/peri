@@ -288,3 +288,21 @@ fn checkboxes_stay_clear_of_the_covers_in_both_layouts() {
     settle(&mut rt);
     assert!(selected(&rt).is_empty());
 }
+
+#[test]
+fn a_grid_cards_play_button_is_centred_on_its_cover() {
+    let (mut rt, ..) = runtime();
+    let a = rt.state.shown_albums[0];
+    let all = rt.elements();
+    let cover = all.iter().find(|e| e.key.as_deref() == Some(&format!("cover{a}"))).unwrap().rect;
+    let play = all.iter().find(|e| e.key.as_deref() == Some("play") && e.path.contains(&format!("/cover{a}/"))).unwrap().rect;
+    for i in [0, 1] {
+        assert!((play[i] + play[i + 2] / 2.0 - cover[i] - cover[i + 2] / 2.0).abs() < 0.5, "{play:?} {cover:?}");
+    }
+    // Beside the button the cover still opens the album.
+    let (x, y) = (cover[0] + 8.0, cover[1] + 8.0);
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    settle(&mut rt);
+    assert!(rt.state.current.is_none() && matches!(rt.state.page, Page::Album(_)));
+}

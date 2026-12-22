@@ -128,7 +128,6 @@ fn grid_card(s: &App, a: usize, section: Option<usize>, w: f32, p: &Palette) -> 
         .radius(22.0)
         .fill(p.accent)
         .center()
-        .pin(None, None, Some(10.0), Some(10.0))
         .group_opacity(if playing { 1.0 } else { 0.0 }, 1.0)
         // No `hover_alone`: it would rest the card's group while the pointer is on the button,
         // fading the button out from under it.
@@ -141,7 +140,10 @@ fn grid_card(s: &App, a: usize, section: Option<usize>, w: f32, p: &Palette) -> 
     let selecting = s.selecting.is_some();
     let selected = s.is_selected(a);
     // While albums are being selected the whole card does that, so nothing on it plays.
-    let art = cover(format!("cover{a}"), cover_image(s, album), None, p).children((!selecting).then_some(play));
+    let art = cover(format!("cover{a}"), cover_image(s, album), None, p).children((!selecting).then(|| {
+        // Centred on the cover; a press beside the button still opens the album.
+        el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).center().child(play)
+    }));
     let title_color = if playing { p.accent } else { p.tx };
     let title = marked(text(album.title.clone()), &album.title, &s.search_words, p).font(TITLE).color(title_color).truncate();
     // The box shares the title's line, clear of the cover. A title only gives up room for it
