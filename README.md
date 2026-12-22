@@ -128,9 +128,9 @@ when unused. **Season** is an example of a Text property you can add yourself.
 
 ### Change several albums at once
 
-In an album view, press **Select** in the toolbar, **Ctrl+click** an album or press the box on
-its cover. From then on a click selects instead of opening. **Shift+click** selects everything
-from the last album clicked, and **Ctrl+A** everything the view shows. The selection stays while
+In an album view, press **Select** in the toolbar, **Ctrl+click** an album or press the box
+that shows on its card as you point at it. From then on a click selects instead of opening.
+**Shift+click** selects everything from the last album clicked, and **Ctrl+A** everything the view shows. The selection stays while
 you search or filter, so you can gather albums from several searches; the bar at the bottom says
 how many aren't in view. Escape or **Done** ends it.
 
@@ -141,7 +141,7 @@ how many aren't in view. Escape or **Done** ends it.
 
 As you fill it in, the preview lists every selected album with its values before and after,
 starting with the ones that would lose something. Nothing is saved until you press **Apply**.
-Turn on **Keep existing values** to fill in only the albums without one. **Undo** in the bar puts
+Switch **Existing values** to **Keep** to fill in only the albums without one. **Undo** in the bar puts
 everything back, unless one of those albums has been edited since. Notes can be removed this way
 but not written.
 
@@ -319,7 +319,7 @@ cargo test                                                   # unit + headless U
 PERI_MUSIC_DIR=~/Music cargo test --release real_library -- --ignored --nocapture
 PERI_MUSIC_FILE=song.flac cargo test --release real_output -- --ignored   # plays muted
 PERI_MUSIC_DIR=~/Music cargo test --release real_library_groups -- --ignored --nocapture
-cargo run -- --snap out.png --scene playing --theme light    # scenes: library playing search error grouped filter views sort albums album-list album properties album-properties property-manager property-merge property-type property-draft property-draft-value property-notes property-notes-edit property-notes-manager bulk-select bulk-preview bulk-list bulk-done property-swap property-value property-columns artist related link label collab graph home queue queue-pinned
+cargo run -- --snap out.png --scene playing --theme light    # scenes: library playing search error grouped filter views sort albums album-list album properties album-properties property-manager property-merge property-type property-draft property-draft-value property-notes property-notes-edit property-notes-manager bulk-select bulk-select-list bulk-preview bulk-list bulk-done property-swap property-value property-columns artist related link label collab graph home queue queue-pinned
 ```
 
 Headless runs (`--snap`, `--script`, `--tree`) never open the audio device and keep views in memory.

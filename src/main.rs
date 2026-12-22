@@ -545,6 +545,11 @@ fn main() {
             ("bulk-select", |s| {
                 scene_bulk(s);
             }),
+            ("bulk-select-list", |s| {
+                scene_bulk(s);
+                s.views.active_mut().layout = Layout::List;
+                s.views_changed();
+            }),
             ("bulk-preview", |s| {
                 scene_bulk(s);
                 s.open_bulk();

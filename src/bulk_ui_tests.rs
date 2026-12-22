@@ -110,7 +110,7 @@ fn albums_are_selected_with_ctrl_shift_the_checkbox_and_the_button() {
     press(&mut rt, Key::Escape);
 
     click(&mut rt, &format!("select{}", order[3]));
-    assert_eq!(selected(&rt), [order[3]], "the box on the cover");
+    assert_eq!(selected(&rt), [order[3]], "the box beside the title");
     click(&mut rt, "select-done");
     click(&mut rt, "select-albums");
     assert!(rt.state.selecting.is_some() && selected(&rt).is_empty());
@@ -169,9 +169,9 @@ fn a_value_is_previewed_then_applied_and_undone() {
     assert_eq!(value(&rt, 0, season), ["Winter"], "Enter in the field only moves to the button");
     assert_eq!(text_of(&rt, "bulk-apply").as_deref(), Some("Apply to 2 albums"));
 
-    click(&mut rt, "bulk-keep");
+    click(&mut rt, "keep");
     assert_eq!(text_of(&rt, "bulk-apply").as_deref(), Some("Apply to 1 album"));
-    click(&mut rt, "bulk-keep");
+    click(&mut rt, "replace");
     click(&mut rt, "bulk-apply");
     assert!(rt.state.bulk.is_none());
     for a in 0..3 {
@@ -198,7 +198,7 @@ fn list_items_are_appended_and_removed_and_cancel_writes_nothing() {
     type_text(&mut rt, "Loud");
     let b = rt.state.bulk.as_ref().unwrap();
     assert_eq!((b.tally(Effect::Add), b.tally(Effect::Replace)), (2, 0), "text not yet entered counts too");
-    assert!(rt.find("bulk-keep").is_none(), "nothing is replaced");
+    assert!(rt.find("bulk-existing").is_none(), "nothing is replaced");
     click(&mut rt, "bulk-cancel");
     assert_eq!(value(&rt, 0, tags), ["Live"]);
     assert!(rt.state.properties.value_id(tags, "Late").is_none());
@@ -261,4 +261,30 @@ fn a_new_property_can_be_made_for_the_selection_and_undo_takes_it_away() {
     });
     assert!(!rt.state.albums()[0].properties.fields().any(|f| f == season));
     assert_eq!(value(&rt, 1, season), ["Summer"]);
+}
+
+#[test]
+fn checkboxes_stay_clear_of_the_covers_in_both_layouts() {
+    let (mut rt, ..) = runtime();
+    let rect = |rt: &Runtime<App>, key: &str| rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key)).unwrap_or_else(|| panic!("no {key}")).rect;
+    let a = rt.state.shown_albums[0];
+    let before = rect(&rt, &format!("a{a}"));
+    click(&mut rt, "select-albums");
+    assert_eq!(rect(&rt, &format!("a{a}")), before, "starting to select moves nothing");
+    let (cover, tick) = (rect(&rt, &format!("cover{a}")), rect(&rt, &format!("select{a}")));
+    assert!(tick[1] >= cover[1] + cover[3], "under the cover: {tick:?} {cover:?}");
+    assert!((tick[0] + tick[2] - cover[0] - cover[2]).abs() < 5.0, "at the card's right edge");
+    click(&mut rt, "list");
+    let (cover, tick, card) = (rect(&rt, &format!("cover{a}")), rect(&rt, &format!("select{a}")), rect(&rt, &format!("a{a}")));
+    assert!(tick[0] > cover[0] + cover[2] && card[0] + card[2] - tick[0] - tick[2] < 20.0, "the card's right: {tick:?} {card:?}");
+    assert!(tick[1] - card[1] < 20.0, "and top");
+    click(&mut rt, &format!("select{a}"));
+    assert_eq!(selected(&rt), [a]);
+    // Anywhere on the header works, not just the box.
+    let head = rect(&rt, &format!("album{a}-head"));
+    let (x, y) = (head[0] + head[2] * 0.7, head[1] + head[3] * 0.6);
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    settle(&mut rt);
+    assert!(selected(&rt).is_empty());
 }

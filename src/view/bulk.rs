@@ -5,7 +5,7 @@ use crate::app::bulk::{Bulk, BulkMode, Effect, PreviewRow, Slot};
 use crate::properties::{TYPES, excerpt};
 use crate::query::property::Kind;
 use rune::{GrowthSpec, Key, ScrollSpec, Tx};
-use rune_kit::{Dialog, Switch};
+use rune_kit::Dialog;
 
 const ROW: f32 = 30.0;
 const NAME: f32 = 190.0;
@@ -135,9 +135,16 @@ pub(super) fn dialog(s: &App, p: &Palette, kit: &Kit, layer: &mut Vec<El>, heigh
     let changes = b.changes();
     let replaced = b.tally(Effect::Replace);
     let kept = b.tally(Effect::Kept);
+    // Only a question when some album has a value to lose.
     let keep = (replaced + kept > 0).then(|| {
-        let on = b.keep;
-        Switch::new(on).label("Keep existing values").on_toggle(move |s: &mut App| s.set_bulk_keep(!on)).build(kit).key("bulk-keep")
+        let choice = toolbar::segmented(
+            "bulk-existing",
+            &[("replace", "Replace"), ("keep", "Keep")],
+            if b.keep { "keep" } else { "replace" },
+            p,
+            |s: &mut App, v: &str| s.set_bulk_keep(v == "keep"),
+        );
+        row().gap(8.0).center_y().child(text("Existing values").font(BODY).color(p.tx2)).child(choice)
     });
     let apply = {
         let label = if changes > 0 { format!("Apply to {}", plural(changes, "album")) } else { "Apply".to_owned() };

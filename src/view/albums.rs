@@ -141,8 +141,14 @@ fn grid_card(s: &App, a: usize, section: Option<usize>, w: f32, p: &Palette) -> 
     let selecting = s.selecting.is_some();
     let selected = s.is_selected(a);
     // While albums are being selected the whole card does that, so nothing on it plays.
-    let art = cover(format!("cover{a}"), cover_image(s, album), None, p).children((!selecting).then_some(play)).children(select_box(s, a, section, p));
+    let art = cover(format!("cover{a}"), cover_image(s, album), None, p).children((!selecting).then_some(play));
     let title_color = if playing { p.accent } else { p.tx };
+    let title = marked(text(album.title.clone()), &album.title, &s.search_words, p).font(TITLE).color(title_color).truncate();
+    // The box shares the title's line, clear of the cover. A title only gives up room for it
+    // while albums are being selected; before that it shows over the title's end on hover.
+    let title = row().w_full().center_y().child(title.grow(1.0).shrink()).children(select_box(s, a, section, p).map(|b| {
+        if selecting { b } else { b.pin(None, Some(0.0), Some(-3.0), None).fill(p.bg.mix(p.ui, 0.3)) }
+    }));
     col()
         .key(album_key(a, section))
         .w(w)
@@ -160,7 +166,7 @@ fn grid_card(s: &App, a: usize, section: Option<usize>, w: f32, p: &Palette) -> 
         .on_secondary_press(move |s: &mut App, at, _tx| s.song_menu = Some((SongMenuTarget::Album(a), at)))
         .child(art)
         .child(el().h(6.0))
-        .child(marked(text(album.title.clone()), &album.title, &s.search_words, p).font(TITLE).color(title_color).truncate())
+        .child(title)
         .child(text(meta(album, false)).font(SMALL).color(p.tx3).truncate())
         .child(marked(card_artist(s, album, p), album.artist_name(), &s.search_words, p).key("artist").font(SMALL).truncate())
 }
@@ -170,7 +176,7 @@ fn card_artist(s: &App, album: &Album, p: &Palette) -> El {
     if s.selecting.is_some() { text(album.artist_name().to_owned()).color(p.tx2) } else { album_artist(album, p.tx2) }
 }
 
-/// The checkbox on an album's cover: there on hover, and on every cover while selecting.
+/// An album's checkbox: there on hover, and on every card while selecting.
 fn select_box(s: &App, a: usize, section: Option<usize>, p: &Palette) -> Option<El> {
     let album = &s.albums()[a];
     if album.unknown || !s.can_select() {
@@ -178,18 +184,20 @@ fn select_box(s: &App, a: usize, section: Option<usize>, p: &Palette) -> Option<
     }
     let on = s.is_selected(a);
     let mark = el()
-        .size(20.0, 20.0)
-        .radius(5.0)
+        .size(16.0, 16.0)
+        .radius(4.0)
         .center()
-        .fill(if on { p.selected } else { rune::Color::BLACK.alpha(0.45) })
-        .border(1.5, if on { p.selected } else { rune::Color::WHITE.alpha(0.85) })
-        .children(on.then(|| icon(&rune_kit::glyphs::CHECK, 14.0).color(p.bg)));
+        .fill(if on { p.selected } else { p.bg.alpha(0.0) })
+        .border(1.5, if on { p.selected } else { p.tx3 })
+        .children(on.then(|| icon(&rune_kit::glyphs::CHECK, 12.0).color(p.bg)));
     // A larger target than the box, so a near miss doesn't open the album.
     Some(
         el().key(format!("select{a}"))
-            .pin(Some(0.0), Some(0.0), None, None)
-            .size(36.0, 36.0)
+            .size(24.0, 24.0)
+            .my(-4.0)
+            .mr(-3.0)
             .center()
+            .radius(4.0)
             .group_opacity(if s.selecting.is_some() { 1.0 } else { 0.0 }, 1.0)
             .cursor(Cursor::Pointer)
             .role("button")
@@ -205,7 +213,7 @@ fn select_box(s: &App, a: usize, section: Option<usize>, p: &Palette) -> Option<
 pub(super) fn list_card(s: &App, a: usize, section: Option<usize>, p: &Palette) -> El {
     let album = &s.albums()[a];
     let open = move |s: &mut App, tx: &mut Tx| s.press_album(a, section, tx);
-    let art = cover(format!("cover{a}"), cover_image(s, album), Some(LIST_COVER), p).cursor(Cursor::Pointer).on_press_tx(open).children(select_box(s, a, section, p));
+    let art = cover(format!("cover{a}"), cover_image(s, album), Some(LIST_COVER), p).cursor(Cursor::Pointer).on_press_tx(open);
     let head = col()
         .gap(4.0)
         .grow(1.0)
@@ -215,6 +223,9 @@ pub(super) fn list_card(s: &App, a: usize, section: Option<usize>, p: &Palette) 
         .child(text(meta(album, true)).font(BODY).color(p.tx3))
         .child(el().h(10.0))
         .child(row().gap(8.0).child(play_button("play-album", "Play album", p).on_press_tx(move |s: &mut App, tx| s.play_album(a, None, tx))));
+    // The box is in the card's top right corner. While selecting, the whole header does the same.
+    let top = row().key(format!("album{a}-head")).gap(18.0).items_start().child(art).child(head).children(select_box(s, a, section, p));
+    let top = if s.selecting.is_some() { top.cursor(Cursor::Pointer).on_press_tx(open) } else { top };
     let card = col()
         .key(album_key(a, section))
         .on_secondary_press(move |s: &mut App, at, _tx| s.song_menu = Some((SongMenuTarget::Album(a), at)))
@@ -224,7 +235,7 @@ pub(super) fn list_card(s: &App, a: usize, section: Option<usize>, p: &Palette) 
         .fill(if s.is_selected(a) { p.bg2.mix(p.selected, 0.14) } else { p.bg2 })
         .hover_group()
         .gap(14.0)
-        .child(row().gap(18.0).items_start().child(art).child(head))
+        .child(top)
         .child(track_table(s, a, &format!("album{a}"), &s.views.active().columns, &s.views.active().widths, s.view_matches.as_ref(), &s.search_words, true, p));
     // Padding, not margin: virtual rows size each row by its box, so the gap sits inside it.
     col().w_full().pb(16.0).child(card)
