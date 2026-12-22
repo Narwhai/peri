@@ -83,7 +83,7 @@ pub(super) fn cover(key: String, image: Option<Image>, size: Option<f32>, p: &Pa
         Some(image) => base.pixels_fit(image.pixels(), SurfaceFit::Fill),
         None => {
             let glyph = size.map_or(36.0, |px| (px * 0.28).clamp(16.0, 56.0));
-            base.center().child(icon(&icons::NOTE, glyph).color(p.ui2))
+            base.center().child(icon(&icons::NOTE, glyph).key("cover-note").color(p.ui2))
         }
     }
 }

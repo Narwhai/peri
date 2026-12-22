@@ -550,3 +550,29 @@ fn a_releases_cover_from_the_dialog_becomes_the_picture() {
     assert!(rt.find(&format!("picture-cover-{elsewhere}/art/in-use")).is_some(), "the one in use is marked");
     assert!(rt.find(&format!("picture-cover-{later}/art/in-use")).is_none());
 }
+
+#[test]
+fn a_cover_loading_leaves_what_is_drawn_over_it_alone() {
+    let data = Data::new("cover-keys", "{}");
+    let mut rt = data.runtime_with("Somebody", with_covers(&data), None);
+    rt.enable_key_warnings();
+    for mode in ["mode/songs", "mode/albums"] {
+        rt.update(|s, _| {
+            s.page = crate::app::Page::Library;
+            s.current = Some(0);
+        });
+        settle(&mut rt);
+        click(&mut rt, mode);
+        // Without covers every one is a placeholder, as while they load.
+        let covers = rt.state.covers.take();
+        rt.update(|s, _| s.views_changed());
+        settle(&mut rt);
+        assert!(rt.elements().iter().any(|e| e.path.contains("/cover-note")), "{mode}: placeholders show");
+        rt.state.covers = covers;
+        rt.update(|s, _| s.views_changed());
+        for _ in 0..30 {
+            rt.frame(1.0 / 60.0);
+            assert_eq!(rt.key_warnings().unwrap_or_default(), [] as [String; 0], "{mode}");
+        }
+    }
+}
