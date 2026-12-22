@@ -29,6 +29,8 @@ pub struct Palette {
     pub on_accent: Color,
     /// The selected option of a segmented control.
     pub selected: Color,
+    /// The track behind a segmented control's options, and their hover.
+    pub track: Color,
     /// The Home, Library and Graph tab icons, when active.
     pub tabs: [Color; 3],
 }
@@ -87,6 +89,7 @@ impl Palette {
                 accent: rgb(0x3d85f3),
                 on_accent: rgb(0x0b0b0c),
                 selected: rgb(0x599b94),
+                track: rgb(0x2e3134),
                 tabs: [rgb(0xc7693c), rgb(0x3d85f3), rgb(0x9560fd)],
             }
         } else {
@@ -104,6 +107,7 @@ impl Palette {
                 accent: rgb(0x155fca),
                 on_accent: Color::WHITE,
                 selected: rgb(0x2a6e67),
+                track: rgb(0xc0c4c9),
                 tabs: [rgb(0xa34918), rgb(0x155fca), rgb(0x8000fa)],
             }
         }
@@ -127,6 +131,7 @@ impl Palette {
                 accent: rgb(0x889601),
                 on_accent: bg,
                 selected: rgb(0x98a71e),
+                track: rgb(0x424241),
                 tabs: [rgb(0x889601); 3],
             }
         } else {
@@ -145,13 +150,15 @@ impl Palette {
                 accent: rgb(0x5f6909),
                 on_accent: bg,
                 selected: rgb(0x515a06),
+                track: rgb(0xb5b5b3),
                 tabs: [rgb(0x5f6909); 3],
             }
         }
     }
 
     /// The Leftovers Ladder scales: n-3 for the page, teal for primary actions and
-    /// magenta for selections, with neutral raised surfaces instead of the teal-tinted n-2.
+    /// magenta for selections, with neutral raised surfaces instead of the teal-tinted n-2 and
+    /// neutral segmented controls, whose selected option is always magenta.
     fn leftovers(dark: bool) -> Palette {
         if dark {
             let bg = rgb(0x242627);
@@ -171,6 +178,7 @@ impl Palette {
                 accent,
                 on_accent: bg,
                 selected,
+                track: rgb(0x747474),
                 tabs: [rgb(0x24c8b7), accent, selected],
             }
         } else {
@@ -191,6 +199,7 @@ impl Palette {
                 accent,
                 on_accent: bg,
                 selected,
+                track: rgb(0x94918d),
                 tabs: [rgb(0x00786f), accent, selected],
             }
         }

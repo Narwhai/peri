@@ -230,7 +230,7 @@ fn tool_button(key: &'static str, compact: bool, glyph: &'static rune::Icon, lab
 
 /// A segmented control: one pill per option, the current one tinted with the mode accent.
 pub(super) fn segmented(key: &'static str, options: &[(&'static str, &'static str)], current: &str, p: &Palette, choose: impl Fn(&mut App, &str) + Clone + 'static) -> El {
-    let mut seg = row().key(key).h(28.0).padding(2.0).gap(2.0).radius(4.0).fill(p.ui.alpha(0.45)).role("radiogroup").label(key).focus_group();
+    let mut seg = row().key(key).h(28.0).padding(2.0).gap(2.0).radius(4.0).fill(p.track.alpha(0.45)).role("radiogroup").label(key).focus_group();
     for &(value, label) in options {
         let on = value == current;
         let choose = choose.clone();
@@ -242,7 +242,7 @@ pub(super) fn segmented(key: &'static str, options: &[(&'static str, &'static st
                 .radius(3.0)
                 .center()
                 .fill(if on { p.selected.alpha(if p.dark { 0.24 } else { 0.18 }) } else { p.bg.alpha(0.0) })
-                .hover(p.ui.alpha(0.3))
+                .hover(p.track.alpha(0.3))
                 .cursor(Cursor::Pointer)
                 .role("radio")
                 .checked(on)
