@@ -272,13 +272,14 @@ fn leftovers_draws_both_modes_and_survives_reopening() {
     let option = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("leftovers")).unwrap();
     assert_eq!(option.label.as_deref(), Some("Leftovers"));
     click(&mut rt, "leftovers");
+    click(&mut rt, "queue");
     for (mode, dark) in [("light", false), ("dark", true)] {
         click(&mut rt, mode);
         assert_eq!(rt.state.theme, Theme::Leftovers);
         let p = Theme::Leftovers.palette(dark);
         assert_eq!(title_colour(&rt), p.tx.hex());
         let elements = rt.elements();
-        for (key, fill) in [("zoom-frame", p.bg), ("now-playing", p.bg2)] {
+        for (key, fill) in [("zoom-frame", p.bg), ("header", p.bg2), ("now-playing", p.bg2), ("queue-panel", p.bg2)] {
             assert_eq!(elements.iter().find(|e| e.key.as_deref() == Some(key)).unwrap().fill, fill);
         }
     }

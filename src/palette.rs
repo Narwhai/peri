@@ -150,8 +150,8 @@ impl Palette {
         }
     }
 
-    /// The Leftovers Ladder scales: n-3 for the page, n-2 for raised surfaces,
-    /// teal for primary actions and magenta for selections.
+    /// The Leftovers Ladder scales: n-3 for the page, teal for primary actions and
+    /// magenta for selections, with neutral raised surfaces instead of the teal-tinted n-2.
     fn leftovers(dark: bool) -> Palette {
         if dark {
             let bg = rgb(0x242627);
@@ -160,7 +160,7 @@ impl Palette {
             Palette {
                 dark,
                 bg,
-                bg2: rgb(0x38585b),
+                bg2: rgb(0x303030),
                 ui: rgb(0x60797c),
                 ui2: rgb(0x87a0a2),
                 ui3: rgb(0x19948a),
@@ -180,7 +180,7 @@ impl Palette {
             Palette {
                 dark,
                 bg,
-                bg2: rgb(0xafbfc0),
+                bg2: rgb(0xeeeae6),
                 ui: rgb(0x859495),
                 ui2: rgb(0x606e6f),
                 ui3: rgb(0x15998e),
@@ -333,16 +333,16 @@ mod tests {
     }
 
     #[test]
-    fn leftovers_uses_the_ladder_surfaces_and_both_accents() {
+    fn leftovers_pairs_neutral_raised_surfaces_with_the_ladder_accents() {
         let light = Theme::Leftovers.palette(false);
         assert_eq!(
             [light.bg.hex(), light.bg2.hex(), light.accent.hex(), light.selected.hex()],
-            ["#fffaf6ff", "#afbfc0ff", "#005c57ff", "#8d136eff"],
+            ["#fffaf6ff", "#eeeae6ff", "#005c57ff", "#8d136eff"],
         );
         let dark = Theme::Leftovers.palette(true);
         assert_eq!(
             [dark.bg.hex(), dark.bg2.hex(), dark.accent.hex(), dark.selected.hex()],
-            ["#242627ff", "#38585bff", "#55e1d1ff", "#fface6ff"],
+            ["#242627ff", "#303030ff", "#55e1d1ff", "#fface6ff"],
         );
         for p in [light, dark] {
             assert!(contrast(p.tx3, p.bg2) >= 3.0, "muted text on the player bar");
