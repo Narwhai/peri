@@ -147,6 +147,14 @@ pub struct AlbumId {
     year: Option<u32>,
 }
 
+impl AlbumId {
+    /// Personal metadata may still refer to an album outside the current scan.
+    pub fn stored_label(&self) -> String {
+        let year = self.year.map_or_else(String::new, |y| format!(" ({y})"));
+        format!("{} · {}{year} (not in library)", self.title, self.artist)
+    }
+}
+
 impl Record for Album {
     fn value(&self, p: Property) -> Value {
         match p {
@@ -333,7 +341,7 @@ mod tests {
         assert_eq!(groups, [("Armand Hammer".to_string(), 2), ("The Alchemist".to_string(), 1)]);
 
         view.group_by = None;
-        view.filter = Group { children: vec![Node::Condition(Condition { property: Property::AlbumArtist, op: Operator::Has, value: "the alchemist".into() })], ..Group::default() };
+        view.filter = Group { children: vec![Node::Condition(Condition { value_id: None, property: Property::AlbumArtist, op: Operator::Has, value: "the alchemist".into() })], ..Group::default() };
         let shown: Vec<&str> = evaluate(&view, &albums, "").order.iter().map(|&a| albums[a].title.as_str()).collect();
         assert_eq!(shown, ["Mercy"]);
         // Songs read the same list.

@@ -139,6 +139,11 @@ pub fn default_columns() -> Vec<Property> {
 }
 
 impl View {
+    pub fn uses(&self, property: Property) -> bool {
+        self.columns.contains(&property) || self.filter.uses(property) || self.sorts.iter().any(|s| s.property == property)
+            || self.group_by.is_some_and(|g| g.property == property)
+    }
+
     pub fn new(name: impl Into<String>) -> View {
         View { name: name.into(), mode: Mode::Songs, layout: Layout::Grid, filter: Group::default(), sorts: Vec::new(), group_by: None, columns: default_columns(), widths: Widths::new(), card_size: None, covers: default_covers() }
     }

@@ -785,7 +785,7 @@ fn a_filter_edit_applies_now_and_saves_when_the_panel_closes() {
     let mut app = App::new(Output::Silent, Store::at(&file));
     crate::scene_library(&mut app);
     let all = app.filtered.len();
-    app.views.active_mut().filter.children = vec![Node::Condition(Condition { property: Property::Title, op: Operator::Contains, value: "Dance".into() })];
+    app.views.active_mut().filter.children = vec![Node::Condition(Condition { value_id: None, property: Property::Title, op: Operator::Contains, value: "Dance".into() })];
     app.views_changed_later();
     assert!(app.filtered.len() < all, "the filter applies at once");
     assert!(Store::at(&file).load().active().filter.children.is_empty(), "the save waits");

@@ -96,6 +96,7 @@ fn condition(s: &App, p: &Palette, kit: &Kit, layer: &mut Vec<El>, c: &Condition
             && let Some(op) = Operator::from_label(c.property.kind(), label)
         {
             c.op = op;
+            c.value_id = None;
         }
         s.views_changed();
     });
@@ -137,6 +138,7 @@ fn value_input(s: &App, _p: &Palette, kit: &Kit, c: &Condition, path: &[usize], 
             let Some(text) = s.filter_edits.get(&change_path).map(|e| e.text.clone()) else { return };
             if let Some(Node::Condition(c)) = s.views.active_mut().filter.node_mut(&change_path) {
                 c.value = text;
+                c.value_id = None;
             }
             s.views_changed_later();
         })

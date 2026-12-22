@@ -2,14 +2,23 @@
 //! snapshot in memory. A rescan merely joins it to the new albums by Peri's own AlbumId.
 
 use std::collections::{BTreeMap, HashMap};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 
-use rusqlite::{Connection, TransactionBehavior, params};
+use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params, params_from_iter};
 use serde::{Deserialize, Serialize};
 
 use crate::album::AlbumId;
 use crate::query::property::{Kind, Property, Value, list, number, text};
+
+mod schema;
+#[cfg(test)]
+mod storage_tests;
+
+/// Persist the same trimmed Unicode lowercase key for migration, assignments and lookup.
+pub fn comparison_key(value: &str) -> String {
+    value.trim().to_lowercase()
+}
 
 /// The immutable part of a definition. Saved views refer to this, not the editable name.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -49,7 +58,11 @@ impl Field {
         TYPES.iter().find(|t| t.2 == self.kind).map_or("Unknown", |t| t.1)
     }
 
-    fn normalize(self, input: &str) -> Result<String, Error> {
+    pub fn vocabulary(self) -> bool {
+        matches!(self.kind, Kind::Text | Kind::List)
+    }
+
+    pub fn normalize(self, input: &str) -> Result<String, Error> {
         let v = clean(input, 120)?;
         if self.kind == Kind::List && v.contains('/') {
             return Err("List items cannot contain “/”.".into());
@@ -107,40 +120,23 @@ pub struct Properties {
     db: Option<Connection>,
     pub definitions: Vec<Definition>,
     albums: HashMap<AlbumId, Arc<Values>>,
+    vocabulary: HashMap<Field, Vocabulary>,
+}
+
+#[derive(Default)]
+struct Vocabulary {
+    by_key: BTreeMap<String, i64>,
+    // Also resolve retired IDs from saved filters. Only live values appear in by_key.
+    labels: HashMap<i64, String>,
+}
+
+#[derive(Debug)]
+pub struct ValueUsage {
+    pub label: String,
+    pub albums: Vec<AlbumId>,
 }
 
 type Error = Box<dyn std::error::Error>;
-
-const V1: &str = "
-CREATE TABLE properties (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    name TEXT NOT NULL,
-    name_key TEXT UNIQUE NOT NULL,
-    multiple INTEGER NOT NULL CHECK(multiple IN (0, 1))
-);
-CREATE TABLE album_properties (
-    album TEXT NOT NULL,
-    property INTEGER NOT NULL REFERENCES properties(id) ON DELETE RESTRICT,
-    value TEXT NOT NULL,
-    value_key TEXT NOT NULL,
-    PRIMARY KEY (album, property, value_key)
-) WITHOUT ROWID;
-PRAGMA user_version = 1;";
-
-// Keep the row itself even when its last value is cleared. Its id gives insertion order.
-const V2: &str = "
-ALTER TABLE properties ADD COLUMN kind TEXT NOT NULL DEFAULT 'text'
-    CHECK (kind IN ('text','list','number','date','time','datetime'));
-UPDATE properties SET kind='list' WHERE multiple=1;
-ALTER TABLE properties DROP COLUMN multiple;
-CREATE TABLE album_fields (
-    id INTEGER PRIMARY KEY,
-    album TEXT NOT NULL,
-    property INTEGER NOT NULL REFERENCES properties(id) ON DELETE RESTRICT,
-    UNIQUE(album, property)
-);
-INSERT INTO album_fields(album,property) SELECT DISTINCT album,property FROM album_properties ORDER BY album,property;
-PRAGMA user_version = 2;";
 
 impl Properties {
     pub fn open(dir: Option<PathBuf>) -> (Self, Option<String>) {
@@ -150,77 +146,42 @@ impl Properties {
         }
     }
 
-    fn load(dir: Option<&Path>) -> Result<(Self, Option<String>), Error> {
-        let mut db = if let Some(dir) = dir {
-            std::fs::create_dir_all(dir)?;
-            Connection::open(dir.join("library.db"))?
-        } else {
-            Connection::open_in_memory()?
-        };
-        db.busy_timeout(std::time::Duration::from_millis(250))?;
-        db.execute_batch("PRAGMA foreign_keys = ON;")?;
-        let version: i64 = db.query_row("PRAGMA user_version", [], |r| r.get(0))?;
-        if version > 2 {
-            return Err("library.db needs a newer version of Peri".into());
-        }
-        db.execute_batch("PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL;")?;
-        let mut warning = None;
-        if version < 2 {
-            if version == 1
-                && let Some(dir) = dir
-            {
-                // Don't migrate unless we have a snapshot of the old schema.
-                let folder = dir.join("library-backups");
-                std::fs::create_dir_all(&folder)?;
-                let name = format!("before-v2-{}.db", crate::listen::unix_now()?);
-                backup(&db, &folder.join(name))?;
-            }
-            let tx = db.transaction()?;
-            if version == 0 {
-                tx.execute_batch(V1)?;
-            }
-            tx.execute_batch(V2)?;
-            // Seed only a new library. An empty catalog can also mean the user deleted both defaults.
-            if version == 0 {
-                tx.execute_batch("INSERT INTO properties(name, name_key, kind) VALUES ('Tags','tags','list'), ('Mood','mood','list');")?;
-            }
-            tx.commit()?;
-        } else if let Some(dir) = dir {
-            warning = snapshot(&db, dir).err().map(|e| format!("Couldn't back up album properties: {e}"));
-        }
+    fn read(db: &Connection) -> Result<Self, Error> {
         let mut definitions = Vec::new();
         let mut fields = HashMap::new();
         {
             let mut stmt = db.prepare("SELECT id, kind, name FROM properties ORDER BY id")?;
             let mut rows = stmt.query([])?;
             while let Some(row) = rows.next()? {
-                let code: String = row.get(1)?;
-                let kind = TYPES.iter().find(|t| t.0 == code).ok_or("Unknown album property type")?.2;
-                let field = Field { id: row.get(0)?, kind };
+                let field = Field { id: row.get(0)?, kind: read_type(row.get(1)?)? };
                 fields.insert(field.id, field);
                 definitions.push(Definition { field, name: row.get(2)? });
             }
         }
-        let mut albums = HashMap::<AlbumId, Arc<Values>>::new();
+        let mut vocabulary = HashMap::<Field, Vocabulary>::new();
         {
             let mut stmt = db.prepare(
-                "SELECT f.album, f.property, v.value FROM album_fields f
-                LEFT JOIN album_properties v USING (album,property) ORDER BY f.id, v.value_key",
+                "SELECT property, id, label, label_key FROM property_values
+                 UNION ALL
+                 SELECT r.property, r.old_id, v.label, NULL FROM value_redirects r
+                 JOIN property_values v ON v.property=r.property AND v.id=r.target_id",
             )?;
             let mut rows = stmt.query([])?;
             while let Some(row) = rows.next()? {
-                let id = serde_json::from_str(&row.get::<_, String>(0)?)?;
-                let field = *fields.get(&row.get::<_, i64>(1)?).ok_or("Missing property definition")?;
-                let values = &mut Arc::make_mut(albums.entry(id).or_default()).0;
-                if values.last().is_none_or(|r| r.0 != field) {
-                    values.push((field, vec![]));
+                let field = *fields.get(&row.get::<_, i64>(0)?).ok_or("Missing property definition")?;
+                if !field.vocabulary() {
+                    return Err("Unexpected vocabulary on a scalar property".into());
                 }
-                if let Some(v) = row.get::<_, Option<String>>(2)? {
-                    values.last_mut().unwrap().1.push(v);
+                let vocab = vocabulary.entry(field).or_default();
+                let id = row.get(1)?;
+                if let Some(key) = row.get(3)? {
+                    vocab.by_key.insert(key, id);
                 }
+                vocab.labels.insert(id, row.get(2)?);
             }
         }
-        Ok((Self { db: Some(db), definitions, albums }, warning))
+        let albums = read_albums(db, None)?;
+        Ok(Self { db: None, definitions, vocabulary, albums })
     }
 
     pub fn available(&self) -> bool {
@@ -238,12 +199,86 @@ impl Properties {
         self.albums.get(album).cloned().unwrap_or_default()
     }
 
+    pub fn value_id(&self, field: Field, label: &str) -> Option<i64> {
+        self.vocabulary.get(&field)?.by_key.get(&comparison_key(label)).copied()
+    }
+
+    pub fn value_label(&self, field: Field, id: i64) -> Option<&str> {
+        self.vocabulary.get(&field)?.labels.get(&id).map(String::as_str)
+    }
+
     pub fn choices(&self, field: Field) -> BTreeMap<String, String> {
-        self.albums.values().flat_map(|a| a.get(field)).map(|s| (s.to_lowercase(), s.clone())).collect()
+        if field.vocabulary() {
+            let Some(vocab) = self.vocabulary.get(&field) else { return BTreeMap::new() };
+            vocab.by_key.iter().map(|(key, id)| (key.clone(), vocab.labels[id].clone())).collect()
+        } else {
+            self.albums.values().flat_map(|a| a.get(field)).map(|s| (comparison_key(s), s.clone())).collect()
+        }
+    }
+
+    /// A field can be assigned even if all its values have been cleared.
+    pub fn assigned_albums(&self, field: Field) -> impl Iterator<Item = &AlbumId> {
+        self.albums.iter().filter_map(move |(id, values)| values.fields().any(|f| f == field).then_some(id))
+    }
+
+    pub fn overlap(&self, field: Field, from: &str, to: &str) -> usize {
+        self.albums.values().filter(|album| {
+            let items = album.get(field);
+            items.iter().any(|s| s == from) && items.iter().any(|s| s == to)
+        }).count()
+    }
+
+    /// Include albums missing from the current scan, and values with no assignments.
+    pub fn usage(&self, field: Field) -> Vec<ValueUsage> {
+        let mut usage = HashMap::<&str, Vec<AlbumId>>::new();
+        if let Some(vocab) = self.vocabulary.get(&field) {
+            for id in vocab.by_key.values() {
+                usage.entry(&vocab.labels[id]).or_default();
+            }
+        }
+        for (album, values) in &self.albums {
+            for value in values.get(field) {
+                usage.entry(value).or_default().push(album.clone());
+            }
+        }
+        usage.into_iter().map(|(label, albums)| ValueUsage { label: label.to_owned(), albums }).collect()
     }
 
     fn db(&mut self) -> Result<&mut Connection, Error> {
         self.db.as_mut().ok_or_else(|| "Album properties unavailable".into())
+    }
+
+    /// Check the type under the write lock, including edits from another window.
+    fn transaction(&mut self, field: Option<Field>) -> Result<Transaction<'_>, Error> {
+        if let Some(field) = field
+            && !self.definitions.iter().any(|d| d.field == field)
+        {
+            return Err("Unknown property".into());
+        }
+        let tx = self.db()?.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        if let Some(field) = field {
+            let exists: bool = tx.query_row(
+                "SELECT EXISTS (SELECT 1 FROM properties WHERE id=? AND kind=?)",
+                params![field.id, type_code(field.kind)?],
+                |row| row.get(0),
+            )?;
+            if !exists {
+                return Err("Unknown property".into());
+            }
+        }
+        Ok(tx)
+    }
+
+    /// Library-wide edits require a full replacement snapshot. Read it before commit
+    /// so a failure rolls back the edit without changing visible values.
+    fn update<T>(&mut self, field: Option<Field>, write: impl FnOnce(&Connection) -> Result<T, Error>) -> Result<T, Error> {
+        let tx = self.transaction(field)?;
+        let result = write(&tx)?;
+        let mut next = Self::read(&tx)?;
+        tx.commit()?;
+        next.db = self.db.take();
+        *self = next;
+        Ok(result)
     }
 
     fn checked_name<'a>(&self, existing: Option<Field>, name: &'a str) -> Result<&'a str, Error> {
@@ -251,9 +286,9 @@ impl Properties {
         if name.contains('/') {
             return Err("Property names cannot contain “/”.".into());
         }
-        let key = name.to_lowercase();
-        if Property::ALL.into_iter().chain([Property::Tracks]).any(|p| p.label().to_lowercase() == key)
-            || self.definitions.iter().any(|d| Some(d.field) != existing && d.name.to_lowercase() == key)
+        let key = comparison_key(name);
+        if Property::ALL.into_iter().chain([Property::Tracks]).any(|p| comparison_key(p.label()) == key)
+            || self.definitions.iter().any(|d| Some(d.field) != existing && comparison_key(&d.name) == key)
         {
             return Err("That property name is already taken.".into());
         }
@@ -264,115 +299,223 @@ impl Properties {
     pub fn define(&mut self, existing: Option<Field>, name: &str, kind: Kind) -> Result<Field, Error> {
         let Some(field) = existing else { return self.create(name, kind, None) };
         let name = self.checked_name(existing, name)?;
-        if self.db()?.execute("UPDATE properties SET name=?, name_key=? WHERE id=?", params![name, name.to_lowercase(), field.id])? == 0 {
-            return Err("Property no longer exists.".into());
-        }
-        let def = self.definitions.iter_mut().find(|d| d.field == field).ok_or("Unknown property")?;
-        def.name = name.to_owned();
-        Ok(field)
+        self.update(Some(field), |db| {
+            db.execute("UPDATE properties SET name=?, name_key=? WHERE id=?", params![name, comparison_key(name), field.id])?;
+            Ok(field)
+        })
     }
 
     /// A new name and its first empty album row are one edit, even if the user closes before entering a value.
     pub fn create(&mut self, name: &str, kind: Kind, album: Option<&AlbumId>) -> Result<Field, Error> {
         let name = self.checked_name(None, name)?;
-        let code = TYPES.iter().find(|t| t.2 == kind).ok_or("Unsupported property type")?.0;
-        let tx = self.db()?.transaction()?;
-        tx.execute("INSERT INTO properties(name, name_key, kind) VALUES (?,?,?)", params![name, name.to_lowercase(), code])?;
-        let field = Field { id: tx.last_insert_rowid(), kind };
-        if let Some(album) = album {
-            tx.execute("INSERT INTO album_fields(album,property) VALUES (?,?)", params![serde_json::to_string(album)?, field.id])?;
-        }
-        tx.commit()?;
-        self.definitions.push(Definition { field, name: name.to_owned() });
-        if let Some(album) = album {
-            Arc::make_mut(self.albums.entry(album.clone()).or_default()).0.push((field, Vec::new()));
-        }
-        Ok(field)
+        self.update(None, |db| {
+            db.execute(
+                "INSERT INTO properties(name, name_key, kind) VALUES (?,?,?)",
+                params![name, comparison_key(name), type_code(kind)?],
+            )?;
+            let field = Field { id: db.last_insert_rowid(), kind };
+            if let Some(album) = album {
+                db.execute("INSERT INTO album_fields(album,property) VALUES (?,?)", params![serde_json::to_string(album)?, field.id])?;
+            }
+            Ok(field)
+        })
     }
 
     /// Never remove assignments, even for albums not in the current scan.
     pub fn delete_unused(&mut self, field: Field) -> Result<(), Error> {
-        let deleted = self
-            .db()?
-            .execute("DELETE FROM properties WHERE id=?1 AND NOT EXISTS (SELECT 1 FROM album_fields WHERE property=?1)", [field.id])?;
-        if deleted == 0 {
-            return Err("Only unused properties can be deleted. Remove its row from all albums first.".into());
+        self.update(Some(field), |db| {
+            let deleted =
+                db.execute("DELETE FROM properties WHERE id=?1 AND NOT EXISTS (SELECT 1 FROM album_fields WHERE property=?1)", [field.id])?;
+            if deleted == 0 {
+                return Err("Only unused properties can be deleted. Remove its row from all albums first.".into());
+            }
+            Ok(())
+        })
+    }
+
+    pub fn add_value(&mut self, field: Field, name: &str) -> Result<(), Error> {
+        if !field.vocabulary() {
+            return Err("Only Text and List properties have a vocabulary.".into());
         }
-        self.definitions.retain(|d| d.field != field);
-        Ok(())
+        let label = field.normalize(name)?;
+        self.update(Some(field), |db| {
+            if lookup(db, field.id, &label)?.is_some() {
+                return Err("That value already exists.".into());
+            }
+            insert_value(db, field.id, &label)?;
+            Ok(())
+        })
+    }
+
+    /// Edit all uses without removing the property row, including on unscanned albums.
+    pub fn edit_value(&mut self, field: Field, old: &str, new: Option<&str>, merge: bool) -> Result<(), Error> {
+        let new = new.map(|s| field.normalize(s)).transpose()?;
+        self.update(Some(field), |db| {
+            if !field.vocabulary() {
+                if db.execute("UPDATE album_fields SET scalar=? WHERE property=? AND scalar=?", params![new, field.id, old])? == 0 {
+                    return Err("That value no longer exists.".into());
+                }
+                return Ok(());
+            }
+            let (source, _) = lookup(db, field.id, old)?.ok_or("That value no longer exists.")?;
+            if let Some(label) = new {
+                let target = lookup(db, field.id, &label)?.map(|v| v.0);
+                if merge {
+                    let target = target.filter(|&id| id != source).ok_or("Choose another existing value to merge into.")?;
+                    // Overlaps stay on the source until its cascading delete. Redirects
+                    // always point directly to a live value, even across repeated merges.
+                    db.execute(
+                        "UPDATE OR IGNORE album_values SET value_id=? WHERE value_id=? AND property=?",
+                        params![target, source, field.id],
+                    )?;
+                    db.execute(
+                        "UPDATE value_redirects SET target_id=? WHERE target_id=? AND property=?",
+                        params![target, source, field.id],
+                    )?;
+                    db.execute("INSERT INTO value_redirects(old_id,property,target_id) VALUES (?,?,?)", params![source, field.id, target])?;
+                } else {
+                    if target.is_some_and(|id| id != source) {
+                        return Err("That value already exists. Merge the values instead.".into());
+                    }
+                    db.execute("UPDATE property_values SET label=?, label_key=? WHERE id=?", params![label, comparison_key(&label), source])?;
+                    return Ok(());
+                }
+            }
+            db.execute("DELETE FROM property_values WHERE id=?", [source])?;
+            Ok(())
+        })
     }
 
     /// One durable edit. A failed insert never loses the old single value or changes the UI.
     pub fn change(&mut self, album: &AlbumId, field: Field, change: Change<'_>) -> Result<Arc<Values>, Error> {
-        if !self.definitions.iter().any(|d| d.field == field) {
-            return Err("Unknown property".into());
-        }
         let id = serde_json::to_string(album)?;
-        let tx = self.db()?.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let db = self.transaction(Some(field))?;
+        let mut assigned = None;
         let pair = params![id, field.id];
-        let clear = "DELETE FROM album_properties WHERE album=? AND property=?";
         if matches!(change, Change::AddRow | Change::Set(_)) {
-            tx.execute("INSERT INTO album_fields(album,property) VALUES (?,?) ON CONFLICT DO NOTHING", pair)?;
+            db.execute("INSERT INTO album_fields(album,property) VALUES (?,?) ON CONFLICT DO NOTHING", pair)?;
         }
         match change {
             Change::AddRow => (),
             Change::InitialType(kind) => {
-                let code = TYPES.iter().find(|t| t.2 == kind).ok_or("Unsupported property type")?.0;
-                // A second window may have assigned or populated the field in the meantime.
-                let changed = tx.execute(
+                let changed = db.execute(
                     "UPDATE properties SET kind=?3 WHERE id=?2
-                     AND EXISTS (SELECT 1 FROM album_fields WHERE property=?2 AND album=?1)
+                     AND EXISTS (SELECT 1 FROM album_fields WHERE property=?2 AND album=?1 AND scalar IS NULL)
                      AND NOT EXISTS (SELECT 1 FROM album_fields WHERE property=?2 AND album<>?1)
-                     AND NOT EXISTS (SELECT 1 FROM album_properties WHERE property=?2)",
-                    params![id, field.id, code],
+                     AND NOT EXISTS (SELECT 1 FROM property_values WHERE property=?2)",
+                    params![id, field.id, type_code(kind)?],
                 )?;
                 if changed == 0 {
                     return Err("This property is already in use.".into());
                 }
             }
             Change::RemoveRow => {
-                tx.execute(clear, pair)?;
-                tx.execute("DELETE FROM album_fields WHERE album=? AND property=?", pair)?;
+                db.execute("DELETE FROM album_fields WHERE album=? AND property=?", pair)?;
             }
             Change::Remove(value) => {
-                tx.execute(
-                    "DELETE FROM album_properties WHERE album=? AND property=? AND value_key=?",
-                    params![id, field.id, value.to_lowercase()],
-                )?;
+                if field.vocabulary() {
+                    let value_id = lookup(&db, field.id, value)?.map(|v| v.0);
+                    db.execute("DELETE FROM album_values WHERE album=? AND property=? AND value_id=?", params![id, field.id, value_id])?;
+                } else {
+                    db.execute(
+                        "UPDATE album_fields SET scalar=NULL WHERE album=? AND property=? AND scalar=?",
+                        params![id, field.id, value],
+                    )?;
+                }
             }
             Change::Set(value) => {
                 let value = field.normalize(value)?;
-                if field.kind != Kind::List {
-                    tx.execute(clear, pair)?;
+                if field.vocabulary() {
+                    if field.kind == Kind::Text {
+                        db.execute("DELETE FROM album_values WHERE album=? AND property=?", pair)?;
+                    }
+                    let (value_id, label) = ensure_value(&db, field.id, value)?;
+                    assigned = Some((value_id, label));
+                    db.execute(
+                        "INSERT INTO album_values(album,property,value_id) VALUES (?,?,?) ON CONFLICT DO NOTHING",
+                        params![id, field.id, value_id],
+                    )?;
+                } else {
+                    db.execute("UPDATE album_fields SET scalar=? WHERE album=? AND property=?", params![value, id, field.id])?;
                 }
-                tx.execute(
-                    "INSERT INTO album_properties(album, property, value, value_key) VALUES (?,?,?,?) ON CONFLICT DO NOTHING",
-                    params![id, field.id, value, value.to_lowercase()],
-                )?;
             }
         }
-        let items = tx
-            .prepare("SELECT value FROM album_properties WHERE album=? AND property=? ORDER BY value_key")?
-            .query_map(pair, |r| r.get::<_, String>(0))?
-            .collect::<rusqlite::Result<Vec<_>>>()?;
-        tx.commit()?;
-        let field = if let Change::InitialType(kind) = change {
-            let def = self.definitions.iter_mut().find(|d| d.field == field).expect("checked above");
-            def.field.kind = kind;
-            def.field
-        } else {
-            field
-        };
-        let values = self.albums.entry(album.clone()).or_default();
-        let rows = &mut Arc::make_mut(values).0;
-        if matches!(change, Change::RemoveRow) {
-            rows.retain(|r| r.0 != field);
-        } else if let Some(row) = rows.iter_mut().find(|r| r.0.id == field.id) {
-            *row = (field, items);
-        } else {
-            rows.push((field, items));
+        // Ordinary assignment edits need only this album, even in large libraries.
+        let values = read_albums(&db, Some(&id))?.remove(album).unwrap_or_default();
+        db.commit()?;
+        if let Some((id, label)) = assigned {
+            let vocab = self.vocabulary.entry(field).or_default();
+            vocab.by_key.insert(comparison_key(&label), id);
+            vocab.labels.insert(id, label);
         }
-        Ok(values.clone())
+        if let Change::InitialType(kind) = change {
+            self.definitions.iter_mut().find(|d| d.field == field).expect("checked before edit").field.kind = kind;
+        }
+        if values.0.is_empty() {
+            self.albums.remove(album);
+        } else {
+            self.albums.insert(album.clone(), values.clone());
+        }
+        Ok(values)
+    }
+}
+
+fn read_albums(db: &Connection, album: Option<&str>) -> Result<HashMap<AlbumId, Arc<Values>>, Error> {
+    let filter = if album.is_some() { "WHERE f.album=?" } else { "" };
+    let mut stmt = db.prepare_cached(&format!(
+        "SELECT f.album, f.property, p.kind, f.scalar, v.label FROM album_fields f
+         LEFT JOIN properties p ON p.id=f.property
+         LEFT JOIN album_values a USING (album,property)
+         LEFT JOIN property_values v ON v.property=f.property AND v.id=a.value_id
+         {filter} ORDER BY f.id, v.label_key"
+    ))?;
+    let mut rows = stmt.query(params_from_iter(album))?;
+    let mut albums = HashMap::<AlbumId, Arc<Values>>::new();
+    while let Some(row) = rows.next()? {
+        let id = serde_json::from_str(&row.get::<_, String>(0)?)?;
+        let field = Field { id: row.get(1)?, kind: read_type(row.get(2)?)? };
+        let scalar: Option<String> = row.get(3)?;
+        let label: Option<String> = row.get(4)?;
+        if scalar.as_deref().is_some_and(|s| field.kind.parse_number(s).is_none()) || label.is_some() && !field.vocabulary() {
+            return Err("Invalid value type for album property".into());
+        }
+        let values = &mut Arc::make_mut(albums.entry(id).or_default()).0;
+        if values.last().is_none_or(|r| r.0 != field) {
+            values.push((field, vec![]));
+        } else if field.kind != Kind::List {
+            return Err("Multiple values on a single-value album property".into());
+        }
+        if let Some(v) = label.or(scalar) {
+            values.last_mut().unwrap().1.push(v);
+        }
+    }
+    Ok(albums)
+}
+
+fn read_type(code: String) -> Result<Kind, Error> {
+    TYPES.iter().find(|t| t.0 == code).map(|t| t.2).ok_or_else(|| "Unknown album property type".into())
+}
+
+fn type_code(kind: Kind) -> Result<&'static str, Error> {
+    TYPES.iter().find(|t| t.2 == kind).map(|t| t.0).ok_or_else(|| "Unsupported property type".into())
+}
+
+fn lookup(db: &Connection, property: i64, label: &str) -> rusqlite::Result<Option<(i64, String)>> {
+    db.prepare_cached("SELECT id, label FROM property_values WHERE property=? AND label_key=?")?
+        .query_row(params![property, comparison_key(label)], |row| Ok((row.get(0)?, row.get(1)?)))
+        .optional()
+}
+
+fn insert_value(db: &Connection, property: i64, label: &str) -> rusqlite::Result<i64> {
+    let mut insert = db.prepare_cached("INSERT INTO property_values(property,label,label_key) VALUES (?,?,?)")?;
+    insert.execute(params![property, label, comparison_key(label)])?;
+    Ok(db.last_insert_rowid())
+}
+
+fn ensure_value(db: &Connection, property: i64, label: String) -> rusqlite::Result<(i64, String)> {
+    match lookup(db, property, &label)? {
+        Some(value) => Ok(value),
+        None => Ok((insert_value(db, property, &label)?, label)),
     }
 }
 
@@ -387,33 +530,6 @@ fn clean(input: &str, limit: usize) -> Result<&str, Error> {
     Ok(s)
 }
 
-fn backup(db: &Connection, target: &Path) -> Result<(), Error> {
-    let tmp = target.with_extension(format!("{}.tmp", std::process::id()));
-    db.execute("VACUUM INTO ?", [tmp.to_str().ok_or("Invalid backup path")?])?;
-    std::fs::rename(tmp, target)?;
-    Ok(())
-}
-
-/// The first open per UTC day snapshots the last session, including any WAL pages.
-fn snapshot(db: &Connection, dir: &Path) -> Result<(), Error> {
-    let dir = dir.join("library-backups");
-    let day = crate::listen::unix_now()?.div_euclid(86400);
-    let target = dir.join(format!("library-{day}.db"));
-    if target.exists() {
-        return Ok(());
-    }
-    std::fs::create_dir_all(&dir)?;
-    backup(db, &target)?;
-    let mut days: Vec<i64> = std::fs::read_dir(&dir)?
-        .filter_map(|entry| entry.ok()?.file_name().to_str()?.strip_prefix("library-")?.strip_suffix(".db")?.parse().ok())
-        .collect();
-    days.sort_unstable();
-    for day in days.into_iter().rev().skip(7) {
-        std::fs::remove_file(dir.join(format!("library-{day}.db")))?;
-    }
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -422,6 +538,7 @@ mod tests {
     use crate::query::property::Mode;
     use crate::query::store::Store;
     use crate::query::view::{Direction, Sort};
+    use std::path::Path;
 
     #[test]
     fn album_identity_and_saved_queries_survive_renames_moves_and_restart() {
@@ -443,7 +560,12 @@ mod tests {
         view.columns.push(Property::Custom(field));
         view.widths.insert(Property::Custom(field), 132.0);
         view.sorts.push(Sort { property: Property::Custom(tags), direction: Direction::Asc });
-        view.filter.children.push(Node::Condition(Condition { property: Property::Custom(field), op: Operator::Is, value: "Rain".into() }));
+        view.filter.children.push(Node::Condition(Condition {
+            property: Property::Custom(field),
+            op: Operator::Is,
+            value: "Rain".into(),
+            value_id: None,
+        }));
         s.views.page_columns.push(Property::Custom(tags));
         s.views.page_widths.insert(Property::Custom(tags), 215.0);
         s.views_changed();
@@ -542,14 +664,15 @@ mod tests {
         props
             .db()
             .unwrap()
-            .execute_batch("CREATE TRIGGER fail BEFORE INSERT ON album_properties BEGIN SELECT RAISE(ABORT,'test'); END;")
+            .execute_batch("CREATE TRIGGER fail BEFORE INSERT ON album_values BEGIN SELECT RAISE(ABORT,'test'); END;")
             .unwrap();
         for bad in [" ", "a/b", "Spring"] {
             assert!(props.change(&album, season, Change::Set(bad)).is_err());
         }
         assert_eq!(props.values(&album).get(season), ["Winter"]);
-        let saved: String = props.db().unwrap().query_row("SELECT value FROM album_properties", [], |r| r.get(0)).unwrap();
-        assert_eq!(saved, "Winter");
+        let saved = Properties::read(props.db().unwrap()).unwrap();
+        assert_eq!(saved.values(&album).get(season), ["Winter"]);
+        assert_eq!(saved.choices(season).len(), 1);
     }
 
     #[test]
@@ -557,7 +680,11 @@ mod tests {
         let (mut props, _) = Properties::load(None).unwrap();
         let albums = crate::album::build(&crate::demo_tracks());
         let id = albums[0].id();
-        props.db().unwrap().execute_batch("CREATE TRIGGER fail BEFORE INSERT ON album_fields BEGIN SELECT RAISE(ABORT,'test'); END;").unwrap();
+        props
+            .db()
+            .unwrap()
+            .execute_batch("CREATE TRIGGER fail BEFORE INSERT ON album_fields BEGIN SELECT RAISE(ABORT,'test'); END;")
+            .unwrap();
         assert!(props.create("Occasion", Kind::Text, Some(&id)).is_err());
         assert_eq!(props.definitions.len(), 2);
         assert_eq!(props.values(&id).fields().count(), 0);
@@ -599,7 +726,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let id = crate::album::build(&crate::demo_tracks())[0].id();
         let db = Connection::open(dir.join("library.db")).unwrap();
-        db.execute_batch(V1).unwrap();
+        db.execute_batch(schema::V1).unwrap();
         db.execute_batch(
             "INSERT INTO properties(name, name_key, multiple) VALUES ('Tags','tags',1), ('Season','season',0), ('Mood','mood',0);",
         )
@@ -657,7 +784,7 @@ mod tests {
             let result = evaluate(&view, &albums, "");
             assert_eq!(result.sections[0].title, small);
             assert_eq!(result.sections[1].title, large);
-            view.filter.children.push(Node::Condition(Condition { property: p, op: Operator::Gt, value: small.into() }));
+            view.filter.children.push(Node::Condition(Condition { property: p, op: Operator::Gt, value: small.into(), value_id: None }));
             assert_eq!(evaluate(&view, &albums, "").order, [0]);
         }
     }

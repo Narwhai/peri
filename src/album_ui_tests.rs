@@ -221,7 +221,7 @@ fn search_results_lead_with_the_artists_own_albums() {
 fn album_filters_use_album_properties_and_switching_modes_drops_song_only_ones() {
     let mut rt = runtime();
     rt.update(|s, _| {
-        let cond = |property, op, value: &str| Node::Condition(Condition { property, op, value: value.into() });
+        let cond = |property, op, value: &str| Node::Condition(Condition { value_id: None, property, op, value: value.into() });
         s.views.active_mut().filter.children = vec![cond(Property::Year, Operator::Ge, "2013"), cond(Property::Track, Operator::Is, "1")];
         s.views_changed();
     });
@@ -230,7 +230,7 @@ fn album_filters_use_album_properties_and_switching_modes_drops_song_only_ones()
     assert_eq!(filter.len(), 1, "albums have no track number, so that condition goes");
     assert_eq!(shown_titles(&rt), ["Live Sessions", "Get Up", "Spaces"]);
     rt.update(|s, _| {
-        s.views.active_mut().filter.children = vec![Node::Condition(Condition { property: Property::Tracks, op: Operator::Gt, value: "3".into() })];
+        s.views.active_mut().filter.children = vec![Node::Condition(Condition { value_id: None, property: Property::Tracks, op: Operator::Gt, value: "3".into() })];
         s.views_changed();
     });
     settle(&mut rt);

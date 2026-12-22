@@ -270,3 +270,107 @@ fn an_unreadable_appearance_shows_an_error_and_falls_back_to_system() {
     assert!(app.error.as_deref().is_some_and(|e| e.contains("\"appearance\"")), "{:?}", app.error);
 }
 
+
+#[test]
+fn legacy_exact_filters_survive_text_rename_merge_and_an_interrupted_preferences_write() {
+    use crate::app::property_manager::Action;
+    use crate::properties::Change;
+    use crate::query::filter::{Condition, Group, Node, Operator};
+    use crate::query::property::{Kind, Property};
+    use crate::query::view::View;
+    let f = Fixture::new("managed-filters");
+    let mut app = App::new(Output::Silent, Store::at(f.prefs()));
+    crate::scene_library(&mut app);
+    let season = app.properties.define(None, "Season", Kind::Text).unwrap();
+    for (a, value) in [(0, "Autumn"), (1, "Autumn"), (2, "Spring")] {
+        app.properties.change(&app.albums()[a].id(), season, Change::Set(value)).unwrap();
+    }
+    let id = app.properties.value_id(season, "autumn").unwrap();
+    let property = Property::Custom(season);
+    let cond = |op| Node::Condition(Condition { property, op, value: "autumn".into(), value_id: None });
+    app.views.active_mut().filter.children = vec![Node::Group(Group { children: vec![cond(Operator::Is), cond(Operator::Is)], ..Group::default() })];
+    let mut other = View::new("Other seasons");
+    other.filter.children = vec![cond(Operator::IsNot), cond(Operator::Contains)];
+    app.views.list.push(other);
+    Store::at(f.prefs()).save(&app.views).unwrap();
+    assert!(!std::fs::read_to_string(f.prefs()).unwrap().contains("value_id"));
+    drop(app);
+
+    let mut app = App::new(Output::Silent, Store::at(f.prefs()));
+    crate::scene_library(&mut app);
+    let matching = app.filtered.clone();
+    assert!(!matching.is_empty());
+    app.open_property_manager();
+    app.select_managed_field(season);
+    assert_eq!(app.property_manager.as_ref().unwrap().rows[0].views, ["All songs", "Other seasons"]);
+    app.confirm_managed_change(0, None);
+    app.submit_managed();
+    assert!(app.property_manager.as_ref().unwrap().error.is_some());
+    app.manage(Action::Rename(0));
+    app.property_manager.as_mut().unwrap().input = rune::TextEdit::new("Fall");
+    app.submit_managed();
+    assert_eq!(app.filtered, matching);
+    assert_eq!(app.properties.value_id(season, "Fall"), Some(id));
+    for &i in &matching {
+        assert_eq!(app.tracks()[i].album_properties.get(season), ["Fall"]);
+    }
+    let before_merge = std::fs::read(f.prefs()).unwrap();
+    let saved = Store::at(f.prefs()).load();
+    let Node::Condition(exclude) = &saved.list[1].filter.children[0] else { panic!() };
+    assert_eq!((exclude.value_id, exclude.value.as_str()), (Some(id), "Fall"));
+    assert_eq!(saved.list[1].filter.children[1], cond(Operator::Contains));
+    let target = app.properties.value_id(season, "Spring").unwrap();
+    app.confirm_managed_change(0, Some("Spring".into()));
+    app.submit_managed();
+    let merged = app.filtered.clone();
+    assert!(merged.len() > matching.len());
+    assert_eq!(Store::at(f.prefs()).load(), app.views);
+    drop(app);
+
+    // Simulate a shutdown after SQLite committed but before the new labels reached disk.
+    std::fs::write(f.prefs(), before_merge).unwrap();
+    let mut app = App::new(Output::Silent, Store::at(f.prefs()));
+    crate::scene_library(&mut app);
+    assert_eq!(app.filtered, merged);
+    let Node::Condition(c) = app.views.active_mut().filter.node_mut(&[0, 0]).unwrap() else { panic!() };
+    assert_eq!((c.value_id, c.value.as_str()), (Some(target), "Spring"));
+    assert_eq!(app.views.list[1].filter.children[1], cond(Operator::Contains));
+}
+
+#[test]
+fn cannot_rename_a_vocabulary_value_if_saving_filter_ids_fails() {
+    use crate::app::property_manager::Action;
+    let f = Fixture::new("blocked-rename");
+    let mut app = App::new(Output::Silent, Store::at(f.prefs()));
+    let tags = app.named_property("Tags").unwrap();
+    app.properties.add_value(tags, "Live").unwrap();
+    app.open_property_manager();
+    app.manage(Action::Rename(0));
+    app.property_manager.as_mut().unwrap().input = rune::TextEdit::new("Concert");
+    std::fs::create_dir(f.prefs()).unwrap(); // the preferences file cannot be replaced
+    app.submit_managed();
+    assert!(app.property_manager.as_ref().unwrap().error.is_some());
+    assert!(app.properties.value_id(tags, "Live").is_some());
+    assert!(app.properties.value_id(tags, "Concert").is_none());
+}
+
+#[test]
+fn unreadable_saved_views_block_destructive_property_edits() {
+    use crate::app::property_manager::Action;
+    let f = Fixture::new("protected-properties");
+    let prefs = r#"{"views":{"version":99,"list":[]}}"#;
+    std::fs::write(f.prefs(), prefs).unwrap();
+    let mut app = App::new(Output::Silent, Store::at(f.prefs()));
+    let tags = app.named_property("Tags").unwrap();
+    app.properties.add_value(tags, "Acoustic").unwrap();
+    app.open_property_manager();
+    app.confirm_managed_change(0, None);
+    app.submit_managed();
+    assert!(app.property_manager.as_ref().unwrap().error.is_some());
+    assert!(app.properties.value_id(tags, "Acoustic").is_some());
+    app.manage(Action::DeleteField);
+    app.submit_managed();
+    assert!(app.property_manager.as_ref().unwrap().error.is_some());
+    assert_eq!(app.named_property("Tags"), Some(tags));
+    assert_eq!(std::fs::read_to_string(f.prefs()).unwrap(), prefs);
+}

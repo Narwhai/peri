@@ -105,7 +105,7 @@ name with a click or ↑/↓ and Enter to go straight to **Value**.
 
 For a new name, press **Enter** to create a Text property and start typing its value, or **Tab**
 to choose its **Type** first. Use ↑/↓ and Enter or Tab to accept the type. Escape cancels an
-unconfirmed name. Names and types are shared across the library; values belong to the album.
+unconfirmed name. Names and types are shared across the library. Editing a value here changes only this album.
 
 New libraries start with just **Tags** and **Mood**, both Lists. You can delete either one
 when unused. **Season** is an example of a Text property you can add yourself.
@@ -119,12 +119,38 @@ when unused. **Season** is an example of a Text property you can add yourself.
 | Time | Best played at: 22:00 | `HH:MM` (24-hour clock) |
 | Date & time | First heard: 2025-12-14 22:00 | `YYYY-MM-DD HH:MM` |
 
-- Click a value to edit it. Type to narrow suggestions from that same property on other albums. Click a suggestion or use ↑/↓ and Enter. Press Enter to save your own value. Dates and times stay as entered, without time zone conversion.
+- Click a value to edit it. Type to narrow suggestions for that property. Click a suggestion or use ↑/↓ and Enter. Press Enter to save your own value. Dates and times stay as entered, without time zone conversion.
 - Clear a single value and press Enter, or click × on a list item. Empty rows stay until you remove them. The trash button removes a row **only from this album**.
 - Click a property name on the album page or in the table to rename it across the library. Enter or clicking away saves the name; Escape cancels. Tab saves and moves to the value in the table. Values and saved views stay intact.
 - To delete an unused definition, choose **⋯** beside it in the **Add property** dropdown. Types are fixed at creation. Names and list items reserve `/`.
 - In **Library → Columns**, turn on any album property to see its values beside each track. The view search includes visible columns. Each view remembers the order and widths; album and artist pages share a separate set.
 - Use **Filter**, **Sort** or **Group** even when the column is hidden. Try *Season is Winter* and *Mood is Melancholic*, or group by *Tags* to see an album under each tag. Songs inherit these values for queries; you can only edit them on albums.
+
+### Manage properties across the library
+
+Open **Settings → Library → Manage properties**, or **Manage properties** in the album
+editor. Choose a property on the left, or add one without assigning it to an album. Click a
+name to rename it. Search the values or sort by clicking a column heading. The album and
+view counts open lists: the totals include empty album rows and views using the property
+as a column, filter, sort or group. A value’s view count includes only exact filters.
+
+- **Text and List** each have their own set of reusable values. Text takes one per album;
+  List takes several. Add a value in advance, or enter it on an album. Removing it from
+  the last album keeps it available as a suggestion. Capitalization is preserved; typing
+  `autumn` reuses `Autumn` within the same property.
+- Click **Autumn** under **Season**, type **Fall**, and press Enter to rename it everywhere.
+  Exact filters follow the rename, including *is not* and *has not*. A filter like
+  *contains aut* still searches for those letters. If **Fall** already exists, Peri offers
+  to merge the values and shows how many albums would be affected. Albums with both list
+  items keep just one. You can also choose **⋯ → Merge into…**.
+- **⋯ → Delete…** removes a value from every album and from suggestions. If a saved view
+  refers to it exactly, change that filter or merge the value instead. You can delete a
+  property only after removing its album rows and any references in views or page columns.
+- **Number, Date, Time and Date & time** are independent entries. Click a value to replace
+  it across matching albums, or use **⋯ → Clear…**. Review the affected count before
+  confirming. The rows remain, and saved comparisons keep their original values.
+
+### Storage and backups
 
 Properties use the same album artist, title and year as Peri's album cards. Moving files or
 rescanning keeps them. Changing that identifying metadata can create a different album; the old
@@ -132,9 +158,9 @@ values stay with the old identity. “Unknown album” collections can't have pr
 
 Definitions and values live in SQLite `library.db` beside `prefs.json`. Removing a library
 folder doesn't erase them. On opening an existing database Peri takes up to one snapshot per
-UTC day in `library-backups/` and keeps the last seven. The upgrade to typed properties makes a
-separate backup first. Existing single values become Text and multiple values become Lists.
-Headless scenes use an in-memory database.
+UTC day in `library-backups/` and keeps the last seven. Before upgrading an older database,
+Peri takes a separate backup. Existing Text and List entries that differ only in capitalization
+within one property share the first assigned spelling. Headless scenes use an in-memory database.
 
 ## Views, filters and grouping
 
@@ -267,7 +293,7 @@ cargo test                                                   # unit + headless U
 PERI_MUSIC_DIR=~/Music cargo test --release real_library -- --ignored --nocapture
 PERI_MUSIC_FILE=song.flac cargo test --release real_output -- --ignored   # plays muted
 PERI_MUSIC_DIR=~/Music cargo test --release real_library_groups -- --ignored --nocapture
-cargo run -- --snap out.png --scene playing --theme light    # scenes: library playing search error grouped filter views sort albums album-list album properties album-properties property-columns artist related link label collab graph home queue queue-pinned
+cargo run -- --snap out.png --scene playing --theme light    # scenes: library playing search error grouped filter views sort albums album-list album properties album-properties property-manager property-merge property-columns artist related link label collab graph home queue queue-pinned
 ```
 
 Headless runs (`--snap`, `--script`, `--tree`) never open the audio device and keep views in memory.

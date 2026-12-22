@@ -105,11 +105,15 @@ pub struct Condition {
     pub op: Operator,
     /// As typed: text, a number, `m:ss` for durations or `YYYY-MM-DD` for dates.
     pub value: String,
+    /// Stable vocabulary reference for exact personal Text/List filters. The string stays
+    /// available for editing, legacy preferences and evaluation without a database lookup.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value_id: Option<i64>,
 }
 
 impl Condition {
     pub fn new(property: Property) -> Condition {
-        Condition { property, op: Operator::for_kind(property.kind())[0], value: String::new() }
+        Condition { property, op: Operator::for_kind(property.kind())[0], value: String::new(), value_id: None }
     }
 
     /// Switches the property, keeping the operator when the new kind offers it.
@@ -119,6 +123,11 @@ impl Condition {
             self.op = ops[0];
         }
         self.property = property;
+        self.value_id = None;
+    }
+
+    pub fn exact(&self) -> bool {
+        matches!(self.op, Operator::Is | Operator::IsNot | Operator::Has | Operator::HasNot) && self.is_active()
     }
 
     /// Whether the condition is complete enough to filter by: a condition still waiting for

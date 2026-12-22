@@ -70,7 +70,15 @@ fn table(s: &App, editor: &PropertyEditor, album: &Album, p: &Palette, kit: &Kit
                 .child(text(f.type_label()).font(SMALL).color(p.tx3).w(TYPE))
                 .child(
                     toolbar::menu_row("property-delete", &icons::TRASH, "Delete unused property", p)
-                        .on_press(|s: &mut App| s.delete_unused_property()),
+                        .on_press(move |s: &mut App| {
+                            // Even an unassigned definition may hold values the user added by hand.
+                            if f.vocabulary() && !s.properties.choices(f).is_empty() {
+                                s.open_property_manager();
+                                s.manage(crate::app::property_manager::Action::DeleteField);
+                            } else {
+                                s.delete_unused_property();
+                            }
+                        }),
                 )
                 .child(cancel(p)),
         ),
@@ -82,7 +90,9 @@ fn table(s: &App, editor: &PropertyEditor, album: &Album, p: &Palette, kit: &Kit
         .child(if matches!(editor.edit, Edit::Rename(_)) {
             text("Renames across the library").font(TITLE).color(p.tx2)
         } else {
-            text(format!("{}  ·  {}", album.title, album.artist_name())).font(TITLE).color(p.tx2).truncate()
+            row().w_full().gap(8.0).center_y()
+                .child(text(format!("{}  ·  {}", album.title, album.artist_name())).font(TITLE).color(p.tx2).truncate().grow(1.0).shrink())
+                .child(toolbar::menu_row("manage-properties", &icons::SETTINGS, "Manage properties", p).on_press(App::open_property_manager))
         })
         .child(rows)
         .children(match editor.edit {

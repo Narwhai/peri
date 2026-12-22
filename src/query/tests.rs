@@ -28,7 +28,7 @@ fn library() -> Vec<Track> {
 }
 
 fn cond(property: Property, op: Operator, value: &str) -> Node {
-    Node::Condition(Condition { property, op, value: value.into() })
+    Node::Condition(Condition { value_id: None, property, op, value: value.into() })
 }
 
 fn titles(tracks: &[Track], order: &[usize]) -> Vec<String> {

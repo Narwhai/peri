@@ -1,6 +1,6 @@
 //! The properties dialog follows the album (not its index) across scans.
 use super::{AlbumId, App, Property, TextEdit};
-use crate::properties::{Change, Definition, Field};
+use crate::properties::{Change, Definition, Field, comparison_key};
 use crate::query::property::Kind;
 use std::collections::BTreeMap;
 
@@ -28,7 +28,7 @@ pub struct PropertyEditor {
 
 impl PropertyEditor {
     pub fn suggestions(&self) -> Vec<&str> {
-        let needle = if self.input.anchor != self.input.focus { String::new() } else { self.input.text.trim().to_lowercase() };
+        let needle = if self.input.anchor != self.input.focus { String::new() } else { comparison_key(&self.input.text) };
         self.choices.iter().filter(|(key, _)| key.contains(&needle)).take(8).map(|(_, v)| v.as_str()).collect()
     }
 }
@@ -56,29 +56,29 @@ impl App {
     pub fn delete_unused_property(&mut self) {
         let Some(editor) = &mut self.property_editor else { return };
         let Edit::Rename(field) = editor.edit else { return };
+        match self.delete_definition(field) {
+            Ok(()) => self.edit_property(Edit::Table),
+            Err(error) => self.property_editor.as_mut().unwrap().error = Some(error),
+        }
+    }
+
+    pub(super) fn delete_definition(&mut self, field: Field) -> Result<(), String> {
         let p = Property::Custom(field);
         if self.views.page_columns.contains(&p) {
-            editor.error = Some("Remove this column from album and artist pages first.".into());
-            return;
+            return Err("Remove this column from album and artist pages first.".into());
         }
-        if let Some(view) = self.views.list.iter().find(|v| {
-            v.columns.contains(&p) || v.filter.uses(p) || v.sorts.iter().any(|s| s.property == p) || v.group_by.is_some_and(|g| g.property == p)
-        }) {
-            editor.error = Some(format!("This property is used in the view “{}”.", view.name));
-            return;
+        if let Some(view) = self.views.list.iter().find(|v| v.uses(p)) {
+            return Err(format!("This property is used in the view “{}”.", view.name));
         }
-        match self.properties.delete_unused(field) {
-            Ok(()) => {
-                // Hidden columns keep their manual widths until the definition is deleted.
-                self.views.page_widths.remove(&p);
-                for view in &mut self.views.list {
-                    view.widths.remove(&p);
-                }
-                self.save_views();
-                self.edit_property(Edit::Table);
-            }
-            Err(e) => editor.error = Some(e.to_string()),
+        self.checkpoint_property_views()?;
+        self.properties.delete_unused(field).map_err(|e| e.to_string())?;
+        // Hidden columns keep their manual widths until the definition is deleted.
+        self.views.page_widths.remove(&p);
+        for view in &mut self.views.list {
+            view.widths.remove(&p);
         }
+        self.save_views();
+        Ok(())
     }
 
     pub fn edit_property(&mut self, edit: Edit) {
@@ -101,7 +101,7 @@ impl App {
                 let current = values.get(field);
                 editor.choices = self.properties.choices(field);
                 for v in current {
-                    editor.choices.remove(&v.to_lowercase());
+                    editor.choices.remove(&comparison_key(v));
                 }
                 if field.kind == Kind::List { "" } else { current.first().map_or("", String::as_str) }
             }
@@ -116,18 +116,18 @@ impl App {
     /// The same ordered, filtered list drives the dropdown and keyboard navigation.
     pub fn property_matches(&self) -> Vec<&Definition> {
         let Some(editor) = &self.property_editor else { return vec![] };
-        let needle = editor.input.text.trim().to_lowercase();
+        let needle = comparison_key(&editor.input.text);
         let values = self.properties.values(&editor.album);
         self.properties
             .definitions
             .iter()
-            .filter(|d| !values.fields().any(|field| field == d.field) && d.name.to_lowercase().contains(&needle))
+            .filter(|d| !values.fields().any(|field| field == d.field) && comparison_key(&d.name).contains(&needle))
             .collect()
     }
 
     pub fn named_property(&self, name: &str) -> Option<Field> {
-        let key = name.trim().to_lowercase();
-        self.properties.definitions.iter().find(|d| d.name.to_lowercase() == key).map(|d| d.field)
+        let key = comparison_key(name);
+        self.properties.definitions.iter().find(|d| comparison_key(&d.name) == key).map(|d| d.field)
     }
 
     pub fn commit_property_name(&mut self, choose_type: bool) {
@@ -180,7 +180,7 @@ impl App {
         }
     }
 
-    fn properties_changed(&mut self) {
+    pub(super) fn properties_changed(&mut self) {
         self.column_fits.get_mut().clear();
         self.refilter();
     }
@@ -192,7 +192,7 @@ impl App {
             Edit::Table | Edit::Type(_) | Edit::Add | Edit::Remove(_) => return,
             Edit::Values(field) => {
                 let choice = editor.selected.and_then(|i| editor.suggestions().get(i).copied());
-                let value = choice.or_else(|| editor.choices.get(&typed.to_lowercase()).map(String::as_str)).unwrap_or(typed).to_owned();
+                let value = choice.or_else(|| editor.choices.get(&comparison_key(typed)).map(String::as_str)).unwrap_or(typed).to_owned();
                 if value.is_empty() && field.kind != Kind::List {
                     let values = self.properties.values(&editor.album);
                     if let Some(old) = values.get(field).first() {
@@ -250,12 +250,16 @@ impl App {
     }
 
     fn sync_properties(&mut self, index: usize) {
+        self.attach_properties(index);
+        self.properties_changed();
+    }
+
+    pub(super) fn attach_properties(&mut self, index: usize) {
         let album = &mut self.albums[index];
         let values = self.properties.values(&album.id());
         for &i in &album.tracks {
             self.tracks[i].album_properties = values.clone();
         }
         album.properties = values;
-        self.properties_changed();
     }
 }

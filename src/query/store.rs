@@ -216,6 +216,14 @@ impl Store {
         self.prefs.get::<Views>(KEY).filter(|b| b.version == VERSION).map_or_else(Views::default, Views::normalized)
     }
 
+    /// A fallback to All songs isn't evidence that no saved view references a property.
+    pub fn check_views(&self) -> Result<(), String> {
+        if self.prefs.contains(KEY) && self.prefs.get::<Views>(KEY).is_none_or(|v| v.version != VERSION) {
+            return Err("Can't check saved views. Check the views in prefs.json before editing properties.".into());
+        }
+        Ok(())
+    }
+
     pub fn save(&mut self, views: &Views) -> Result<(), String> {
         self.prefs.set(KEY, views).map_err(|e| format!("Couldn't save views: {e}"))
     }

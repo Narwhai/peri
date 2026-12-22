@@ -52,16 +52,18 @@ pub(super) fn settings_page(s: &App, p: &Palette, kit: &Kit) -> El {
         roots = roots.child(line.child(icon_button_owned(format!("library-root{i}-remove"), &icons::TRASH, "Remove from library", p).on_press(move |s: &mut App| s.remove_library_root(i))));
     }
     let buttons = row()
+        .flex_wrap()
         .gap(8.0)
         .child(secondary_button("library-add", &icons::PLUS, "Add folder…", p).on_press_tx(|s: &mut App, tx| s.add_library_folder(tx)))
         .child(secondary_button("library-rescan", &icons::REPEAT, "Rescan", p).on_press(|s: &mut App| s.rescan_library()))
-        .child(secondary_button("library-forget", &icons::TRASH, "Forget library", p).on_press(|s: &mut App| s.forget_library()));
+        .child(secondary_button("library-forget", &icons::TRASH, "Forget library", p).on_press(|s: &mut App| s.forget_library()))
+        .child(secondary_button("settings-properties", &icons::SETTINGS, "Manage properties", p).on_press(App::open_property_manager));
     let section = col()
         .key("settings-library")
         .w_full()
         .gap(10.0)
-        .child(text("Library folders").font(HEADING).color(p.tx))
-        .child(text("Scanned every time the app starts. Folders on the command line replace these for that run only.").font(BODY).color(p.tx3).wrap())
+        .child(text("Library").font(HEADING).color(p.tx))
+        .child(text("These folders and files are scanned every time the app starts. Folders on the command line replace these for that run only.").font(BODY).color(p.tx3).wrap())
         .child(roots)
         .child(buttons);
     let body = col()

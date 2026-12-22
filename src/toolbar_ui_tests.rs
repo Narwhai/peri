@@ -834,3 +834,153 @@ fn property_names_edit_in_place_on_the_page_and_in_the_table() {
     assert!(rt.find("property-1").is_some());
     assert!(rt.find("property-2").is_none());
 }
+
+#[test]
+fn manage_properties_from_an_album_and_reuse_an_unassigned_text_value() {
+    let mut rt = runtime();
+    rt.update(|s, _| s.open_properties(0));
+    settle(&mut rt);
+    click(&mut rt, "manage-properties");
+    click(&mut rt, "manager-new-field");
+    type_text(&mut rt, "Season");
+    click(&mut rt, "manager-kind/text");
+    press(&mut rt, Key::Enter);
+    let season = rt.state.named_property("Season").unwrap();
+    assert_eq!(season.kind, crate::query::property::Kind::Text);
+    for v in ["Autumn", "Winter"] {
+        click(&mut rt, "manager-new-value");
+        type_text(&mut rt, v);
+        press(&mut rt, Key::Enter);
+    }
+    click(&mut rt, "manager-search");
+    type_text(&mut rt, "WIN");
+    assert!(rt.find("manager-value-0").is_none());
+    click(&mut rt, "manager-value-1");
+    type_text(&mut rt, "Spring");
+    press(&mut rt, Key::Escape);
+    assert!(rt.state.properties.value_id(season, "Winter").is_some());
+    click(&mut rt, "manager-value-1");
+    type_text(&mut rt, "Spring");
+    press(&mut rt, Key::Enter);
+    click(&mut rt, "manager-name");
+    type_text(&mut rt, "Seasons");
+    press(&mut rt, Key::Enter);
+    assert_eq!(rt.state.named_property("Seasons"), Some(season));
+    press(&mut rt, Key::Escape);
+    assert!(rt.state.property_manager.is_none());
+    click(&mut rt, "property-new");
+    click(&mut rt, "property-3");
+    assert_eq!(rt.state.property_editor.as_ref().unwrap().suggestions(), ["Autumn", "Spring"]);
+    click(&mut rt, "property-choice-1");
+    assert_eq!(rt.state.albums()[0].properties.get(season), ["Spring"]);
+}
+
+#[test]
+fn manage_from_settings_inspect_usage_and_confirm_a_list_merge() {
+    use crate::app::property_manager::Action;
+    let mut rt = runtime();
+    rt.update(|s, _| {
+        crate::scene_property_manager(s);
+        s.close_property_manager();
+        s.property_editor = None;
+    });
+    settle(&mut rt);
+    click(&mut rt, "settings");
+    rt.update(|_, tx| tx.scroll_into_view_in("settings-page", "settings-properties"));
+    settle(&mut rt);
+    click(&mut rt, "settings-properties");
+    let tags = rt.state.named_property("Tags").unwrap();
+    click(&mut rt, "manager-albums-1");
+    assert!(rt.find("manager-detail").is_some());
+    click(&mut rt, "manager-views-1");
+    assert_eq!(rt.state.property_manager.as_ref().unwrap().rows[1].views, ["On heavy rotation"]);
+    click(&mut rt, "manager-menu-1");
+    click(&mut rt, "manager-delete-1");
+    assert!(rt.find("manager-confirm").is_none(), "exact filter protects Favorite");
+    click(&mut rt, "manager-merge-1");
+    click(&mut rt, "manager-target-2");
+    assert!(matches!(rt.state.property_manager.as_ref().unwrap().action, Action::Confirm { index: 1, overlap: 1, .. }));
+    click(&mut rt, "manager-cancel");
+    click(&mut rt, "manager-value-1");
+    type_text(&mut rt, "FAVORITES");
+    press(&mut rt, Key::Enter);
+    assert!(rt.state.properties.value_id(tags, "Favorite").is_some());
+    click(&mut rt, "manager-confirm");
+    assert!(rt.state.properties.value_id(tags, "Favorite").is_none());
+    assert_eq!(rt.state.albums()[1].properties.get(tags), ["Album of the year 1980", "Favorites"]);
+    let m = rt.state.property_manager.as_ref().unwrap();
+    assert_eq!(m.rows[1].label, "Favorites");
+    assert_eq!(m.rows[1].views, ["On heavy rotation"]);
+    click(&mut rt, "manager-delete-field");
+    assert!(rt.find("manager-confirm").is_none());
+    click(&mut rt, "manager-cancel");
+    click(&mut rt, "manager-field-5");
+    click(&mut rt, "manager-delete-field");
+    click(&mut rt, "manager-confirm");
+    assert!(rt.state.named_property("Occasion").is_none());
+}
+
+#[test]
+fn manage_scalar_values_validates_and_confirms_without_rewriting_filters() {
+    use crate::query::filter::Condition;
+    let mut rt = runtime();
+    rt.update(|s, _| {
+        crate::scene_properties(s);
+        let rating = s.named_property("Rating").unwrap();
+        let mut c = Condition::new(Property::Custom(rating));
+        c.value = "9.50".into();
+        c.op = Operator::Is;
+        s.views.active_mut().filter.children = vec![Node::Condition(c)];
+        s.views_changed();
+    });
+    settle(&mut rt);
+    click(&mut rt, "manage-properties");
+    click(&mut rt, "manager-field-4");
+    assert!(rt.find("manager-new-value").is_none());
+    assert_eq!(rt.state.property_manager.as_ref().unwrap().rows[0].views.len(), 1);
+    click(&mut rt, "manager-value-0");
+    type_text(&mut rt, "NaN");
+    press(&mut rt, Key::Enter);
+    assert!(rt.find("manager-error").is_some());
+    click(&mut rt, "manager-cancel");
+    click(&mut rt, "manager-value-0");
+    type_text(&mut rt, "10");
+    press(&mut rt, Key::Enter);
+    assert!(!rt.state.shown_albums.is_empty());
+    click(&mut rt, "manager-confirm");
+    assert!(rt.state.shown_albums.is_empty());
+    assert_eq!(rt.state.property_manager.as_ref().unwrap().rows[0].label, "10");
+    click(&mut rt, "manager-menu-0");
+    click(&mut rt, "manager-delete-0");
+    click(&mut rt, "manager-confirm");
+    let rating = rt.state.named_property("Rating").unwrap();
+    let values = &rt.state.albums()[rt.state.open_album().unwrap()].properties;
+    assert!(values.fields().any(|f| f == rating));
+    assert!(values.get(rating).is_empty());
+}
+
+#[test]
+fn deleting_an_unassigned_property_with_a_vocabulary_requires_confirmation_even_in_the_picker() {
+    let mut rt = runtime();
+    let mood = rt.state.named_property("Mood").unwrap();
+    rt.update(|s, _| {
+        s.properties.add_value(mood, "Calm").unwrap();
+        s.open_properties(0);
+    });
+    settle(&mut rt);
+    click(&mut rt, "property-new");
+    click(&mut rt, "property-manage-2");
+    click(&mut rt, "property-delete");
+    assert!(rt.state.properties.value_id(mood, "Calm").is_some());
+    click(&mut rt, "manager-cancel");
+    click(&mut rt, "manager-assigned");
+    assert!(rt.find("manager-field-usage").is_some());
+    click(&mut rt, "manager-used-by");
+    click(&mut rt, "manager-cancel");
+    click(&mut rt, "manager-delete-field");
+    click(&mut rt, "manager-confirm");
+    assert!(rt.state.named_property("Mood").is_none());
+    assert!(rt.state.properties.value_id(mood, "Calm").is_none());
+    press(&mut rt, Key::Escape);
+    assert!(rt.find("property-new").is_some());
+}

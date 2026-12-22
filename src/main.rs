@@ -160,7 +160,7 @@ fn scene_grouped(s: &mut App) {
 /// A nested filter open in its popover: year ≥ 2000 and (ambient or by Laraaji).
 fn scene_filter(s: &mut App) {
     scene_grouped(s);
-    let cond = |property, op, value: &str| Node::Condition(Condition { property, op, value: value.into() });
+    let cond = |property, op, value: &str| Node::Condition(Condition { value_id: None, property, op, value: value.into() });
     s.views.active_mut().filter = Group {
         conjunction: Conjunction::And,
         children: vec![
@@ -333,9 +333,29 @@ fn scene_properties(s: &mut App) {
     let rating = s.properties.define(None, "Rating", Kind::Number).unwrap();
     s.add_property(rating);
     s.change_property("9.5", false);
-    for (name, kind) in [("Occasion", Kind::List), ("First heard", Kind::Date), ("Notes", Kind::Text)] {
+    for (name, kind) in [("Occasion", Kind::List), ("First heard", Kind::Date), ("Source", Kind::Text)] {
         s.properties.define(None, name, kind).unwrap();
     }
+}
+
+/// Shared labels, an unused suggestion, and both overlapping and distinct assignments.
+fn scene_property_manager(s: &mut App) {
+    scene_properties(s);
+    let field = s.named_property("Tags").unwrap();
+    for (a, labels) in [(0, &["Live", "Favorites"][..]), (1, &["Favorite", "Favorites"]), (2, &["Favorite", "On repeat"]), (3, &["On repeat"])] {
+        s.open_properties(a);
+        s.edit_property(app::property_editor::Edit::Values(field));
+        for label in labels {
+            s.change_property(label, false);
+        }
+    }
+    s.properties.add_value(field, "Sunday morning").unwrap();
+    let mut view = View::new("On heavy rotation");
+    let mut condition = Condition::new(Property::Custom(field));
+    condition.value = "Favorite".into();
+    view.filter.children.push(Node::Condition(condition));
+    s.views.list.push(view);
+    s.open_property_manager();
 }
 
 /// A song table with three album properties alongside the file metadata.
@@ -464,6 +484,11 @@ fn main() {
             ("album-list", scene_album_list),
             ("album", scene_album_page),
             ("properties", scene_properties),
+            ("property-manager", scene_property_manager),
+            ("property-merge", |s| {
+                scene_property_manager(s);
+                s.confirm_managed_change(1, Some("Favorites".into()));
+            }),
             ("album-properties", |s| {
                 scene_properties(s);
                 s.property_editor = None;

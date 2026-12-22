@@ -1,6 +1,7 @@
 //! The player's state and everything that changes it: library scans, playback, the queue.
 
 pub mod property_editor;
+pub mod property_manager;
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -236,6 +237,7 @@ pub struct App {
     albums: Vec<Album>,
     pub properties: crate::properties::Properties,
     pub property_editor: Option<property_editor::PropertyEditor>,
+    pub property_manager: Option<property_manager::Manager>,
     /// For each track, the index in `albums` of the album it is on; see `album_of`.
     album_index: Vec<Option<usize>>,
     /// Bumped whenever the tracks, albums or relations change; page models are keyed by it.
@@ -500,6 +502,7 @@ impl App {
             albums: Vec::new(),
             properties,
             property_editor: None,
+            property_manager: None,
             album_index: Vec::new(),
             data_version: 0,
             pages: Pages::default(),
@@ -595,6 +598,7 @@ impl App {
             listen: None,
             graph,
         };
+        app.resolve_property_filters(true);
         // A session granted to another API key was dropped: forget it on disk too.
         if stale_session && app.lastfm.session().is_none() {
             app.save_lastfm();
@@ -1949,7 +1953,16 @@ impl App {
         self.views_unsaved = Some(std::time::Instant::now());
     }
 
+    /// Destructive property edits require a successful preferences write first, even
+    /// if a previous attempt to save a view (e.g. removing its last filter) failed.
+    fn checkpoint_property_views(&mut self) -> Result<(), String> {
+        self.store.check_views()?;
+        self.resolve_property_filters(false);
+        self.store.save(&self.views)
+    }
+
     fn save_views(&mut self) {
+        self.resolve_property_filters(false);
         self.views_unsaved = None;
         if let Err(e) = self.store.save(&self.views) {
             self.error = Some(e);
