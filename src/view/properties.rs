@@ -7,10 +7,10 @@ use crate::query::property::{Kind, Property};
 use rune::{Key, Tx};
 use rune_kit::{Placement, popover};
 
-const NAME: f32 = 92.0;
-/// Room to type a name; the value beside it gives way meanwhile.
-const NAME_INPUT: f32 = 168.0;
-const TYPE: f32 = 92.0;
+/// The columns hold their widths whether a cell is open or not, so nothing moves sideways.
+const NAME: f32 = 120.0;
+const REMOVE: f32 = 24.0;
+const TYPE: f32 = 88.0;
 const CELL_H: f32 = 24.0;
 
 pub(super) fn start(s: &mut App, tx: &mut Tx, a: usize, edit: Edit) {
@@ -34,30 +34,45 @@ pub(super) fn dismissible(s: &App, page: El) -> El {
 pub(super) fn section(s: &App, a: usize, p: &Palette, kit: &Kit, layer: &mut Vec<El>) -> El {
     let album = &s.albums()[a];
     let editor = s.property_editor.as_ref().filter(|e| e.album == album.id());
-    let header_button = |key: &'static str, glyph, label: &'static str, ink| {
-        el().key(key)
-            .size(22.0, 22.0)
-            .center()
-            .radius(4.0)
-            .hover(p.ui.alpha(0.5))
-            .cursor(Cursor::Pointer)
-            .role("button")
-            .focusable(true)
-            .label(label)
-            .help(label)
-            .child(icon(glyph, 14.0).color(ink))
-    };
-    let header = row()
-        .gap(3.0)
-        .center_y()
-        .h(22.0)
-        .child(text("Properties").key("page-properties-title").font(GROUP).color(p.tx))
-        .child(
-            header_button("page-add-property", &icons::PLUS, "Add property", p.accent)
-                .on_press_tx(move |s: &mut App, tx| start(s, tx, a, Edit::Add)),
-        )
-        .child(header_button("manage-properties", &icons::SETTINGS, "Manage properties", p.tx3).on_press(App::open_property_manager));
+    let manage = el()
+        .key("manage-properties")
+        .size(22.0, 22.0)
+        .center()
+        .radius(4.0)
+        .hover(p.ui.alpha(0.5))
+        .cursor(Cursor::Pointer)
+        .role("button")
+        .focusable(true)
+        .label("Manage properties")
+        .help("Manage properties")
+        .on_press(App::open_property_manager)
+        .child(icon(&icons::SETTINGS, 14.0).color(p.tx3));
+    let header =
+        row().gap(3.0).center_y().h(22.0).child(text("Properties").key("page-properties-title").font(GROUP).color(p.tx)).child(manage);
     let adding = editor.filter(|e| e.edit == Edit::Add);
+    // The draft row takes the button's place, at the same height.
+    let last = match adding {
+        Some(e) => add_row(s, e, p, kit),
+        None => row().child(
+            row()
+                .key("page-add-property")
+                .h(CELL_H)
+                .px(8.0)
+                .gap(5.0)
+                .center_y()
+                .radius(4.0)
+                .fill(p.ui.alpha(0.4))
+                .hover(p.ui.alpha(0.5))
+                .cursor(Cursor::Pointer)
+                .role("button")
+                .focusable(true)
+                .preserve_focus_on_press(true)
+                .label("Add Property")
+                .on_press_tx(move |s: &mut App, tx| start(s, tx, a, Edit::Add))
+                .child(icon(&icons::PLUS, 12.0).color(p.accent))
+                .child(text("Add Property").font(SMALL).color(p.tx2)),
+        ),
+    };
     let menu = editor.filter(|e| e.error.is_none()).and_then(|e| match e.edit {
         Edit::Add | Edit::Name(_) => name_menu(s, e, p, kit),
         Edit::Type(f) => Some(type_menu(e, f, p, kit)),
@@ -71,7 +86,7 @@ pub(super) fn section(s: &App, a: usize, p: &Palette, kit: &Kit, layer: &mut Vec
         .gap(4.0)
         .child(header)
         .children(album.properties.fields().map(|f| property_row(s, a, editor, f, p, kit)))
-        .children(adding.map(|e| add_row(s, e, p, kit)))
+        .child(last)
         .children(
             editor.and_then(|e| e.error.as_ref()).map(|e| text(e.clone()).key("property-error").role("alert").font(SMALL).color(p.red).wrap()),
         )
@@ -83,7 +98,7 @@ fn property_row(s: &App, a: usize, editor: Option<&PropertyEditor>, f: Field, p:
     let editor = editor.filter(|e| matches!(e.edit, Edit::Name(x) | Edit::Type(x) | Edit::Values(x) | Edit::Remove(x) if x == f));
     let edit = editor.map(|e| e.edit);
     let label = match editor {
-        Some(e) if e.edit == Edit::Name(f) => row().w(NAME_INPUT).child(text_field(e, "Property", kit)),
+        Some(e) if e.edit == Edit::Name(f) => row().w(NAME).child(text_field(e, "Property name", None, kit)),
         _ => row()
             .key(format!("property-name-{}", f.id))
             .w(NAME)
@@ -97,6 +112,7 @@ fn property_row(s: &App, a: usize, editor: Option<&PropertyEditor>, f: Field, p:
             .focusable(true)
             .label(format!("Change {name} to another property on this album"))
             .help(format!("{name} · {}", f.type_label()))
+            .preserve_focus_on_press(true)
             .on_press_tx(move |s: &mut App, tx| start(s, tx, a, Edit::Name(f)))
             .child(text(name.to_owned()).font(SMALL).color(p.tx3).wrap().shrink()),
     };
@@ -104,23 +120,24 @@ fn property_row(s: &App, a: usize, editor: Option<&PropertyEditor>, f: Field, p:
     let kind = editor.filter(|e| e.fresh == Some(f)).map(|_| type_cell(f.type_label(), p).on_press_tx(move |s: &mut App, tx| start(s, tx, a, Edit::Type(f))));
     // The line keeps its key as chips and the type come and go around the field: moving a
     // focused element in the tree counts as leaving it.
-    let line = row().key(format!("property-line-{}", f.id)).w_full().gap(6.0).center_y().children(kind);
+    let line = row().key(format!("property-line-{}", f.id)).w_full().center_y();
     let value = match editor {
         Some(e) if e.edit == Edit::Values(f) => {
             let chips = (f.kind == Kind::List && !values.is_empty())
                 .then(|| row().gap(4.0).px(4.0).pt(1.0).flex_wrap().children(values.iter().enumerate().map(|(i, v)| removable(i, v, p))));
             let placeholder = if f.kind == Kind::List { "Add a value…" } else { f.kind.placeholder() };
-            col().gap(4.0).children(chips).child(line.child(text_field(e, placeholder, kit)))
+            col().gap(4.0).children(chips).child(line.child(text_field(e, placeholder, kind, kit)))
         }
         _ => {
             let typed = editor.filter(|e| matches!(e.edit, Edit::Type(_)) && !e.input.text.is_empty()).map(|e| e.input.text.as_str());
-            col().gap(4.0).child(line.child(value_cell(a, f, name, typed, values, p).grow(1.0).shrink().min_w(0.0)))
+            col().gap(4.0).child(line.child(value_cell(a, f, name, typed, values, p).grow(1.0).shrink().min_w(0.0)).children(kind))
         }
     };
     let empty = values.is_empty();
     let remove = toolbar::small_icon_button(format!("property-drop-{}", f.id), &icons::TRASH, "Remove from this album", p)
         .role("button")
         .focusable(true)
+        .preserve_focus_on_press(true)
         .group_opacity(if edit.is_some() { 1.0 } else { 0.0 }, 1.0)
         .on_press(move |s: &mut App| {
             s.edit_album_property(a, Edit::Remove(f));
@@ -188,6 +205,7 @@ fn value_cell(a: usize, f: Field, name: &str, typed: Option<&str>, values: &[Str
         .role("button")
         .focusable(true)
         .label(format!("Edit {name}: {said}"))
+        .preserve_focus_on_press(true)
         .on_press_tx(move |s: &mut App, tx| start(s, tx, a, Edit::Values(f)))
         .child(shown.shrink().min_w(0.0))
 }
@@ -214,8 +232,7 @@ fn add_row(s: &App, editor: &PropertyEditor, p: &Palette, kit: &Kit) -> El {
         .key("add-row")
         .gap(8.0)
         .center_y()
-        .child(row().w(NAME_INPUT).child(text_field(editor, "Property name", kit)))
-        .child(kind)
+        .child(row().w(NAME).child(text_field(editor, "Property name", None, kit)))
         .child(
             row()
                 .key("property-next-value")
@@ -230,6 +247,8 @@ fn add_row(s: &App, editor: &PropertyEditor, p: &Palette, kit: &Kit) -> El {
                 .on_press_tx(|s: &mut App, tx| advance(s, tx, false))
                 .child(text("Empty").font(SMALL).color(p.tx3)),
         )
+        .child(kind)
+        .child(el().w(REMOVE))
 }
 
 fn menu(rows: El, anchor: &str, width: f32, kit: &Kit) -> El {
@@ -329,7 +348,7 @@ fn type_cell(label: &'static str, p: &Palette) -> El {
     row()
         .key("property-type")
         .w(TYPE)
-        .h(CELL_H)
+        .h(CELL_H - 6.0)
         .px(6.0)
         .radius(4.0)
         .center_y()
@@ -375,10 +394,15 @@ fn type_menu(editor: &PropertyEditor, f: Field, p: &Palette, kit: &Kit) -> El {
 }
 
 /// The open cell's field. Enter and Tab accept, Escape cancels, and leaving it saves a value.
-fn text_field(editor: &PropertyEditor, placeholder: &'static str, kit: &Kit) -> El {
+fn text_field(editor: &PropertyEditor, placeholder: &'static str, trailing: Option<El>, kit: &Kit) -> El {
     let edit = editor.edit;
     let naming = matches!(edit, Edit::Add | Edit::Name(_));
-    TextInput::new(&editor.input)
+    let field = TextInput::new(&editor.input);
+    let field = match trailing {
+        Some(e) => field.trailing(e),
+        None => field,
+    };
+    field
         .label(placeholder)
         .placeholder(placeholder)
         .width(None)

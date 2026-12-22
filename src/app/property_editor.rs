@@ -58,8 +58,15 @@ impl App {
     /// Opens one cell of album `a`'s properties, keeping the state of a row just created.
     pub fn edit_album_property(&mut self, a: usize, edit: Edit) {
         let Some(id) = self.albums.get(a).map(|album| album.id()) else { return };
-        if self.property_editor.as_ref().is_none_or(|e| e.album != id) {
-            self.open_properties(a);
+        match &self.property_editor {
+            Some(e) if e.album == id => {
+                // Moving between the type and value of a new row isn't leaving it.
+                let same = matches!(edit, Edit::Type(f) | Edit::Values(f) if e.fresh == Some(f));
+                if !same {
+                    self.leave_property(e.edit);
+                }
+            }
+            _ => self.open_properties(a),
         }
         self.edit_property(edit);
     }

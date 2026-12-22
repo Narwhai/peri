@@ -490,6 +490,17 @@ fn main() {
                 s.manage_property(s.named_property("Season").unwrap());
                 s.manage(app::property_manager::Action::ChangeType(query::property::Kind::List));
             }),
+            ("property-draft", |s| {
+                scene_properties(s);
+                s.edit_property(app::property_editor::Edit::Add);
+                *s.property_input() = rune::TextEdit::new("Venue");
+            }),
+            ("property-draft-value", |s| {
+                scene_properties(s);
+                s.edit_property(app::property_editor::Edit::Add);
+                *s.property_input() = rune::TextEdit::new("Venue");
+                s.commit_property_name(false);
+            }),
             ("property-swap", |s| {
                 scene_properties(s);
                 let season = s.named_property("Season").unwrap();

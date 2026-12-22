@@ -329,7 +329,8 @@ fn album_properties_are_editable_above_the_credits_and_list_items_wrap_individua
     let mut rt = album_page_runtime("Get Up");
     let empty_title = rect(&rt, "page-properties-title");
     assert!(empty_title[1] < rect(&rt, "page-credits-title")[1]);
-    assert!(rect(&rt, "page-add-property")[0] > empty_title[0] + empty_title[2]);
+    let add = rect(&rt, "page-add-property");
+    assert!((add[0] - empty_title[0]).abs() < 0.5 && add[1] > empty_title[1] + empty_title[3], "the button sits under the title");
     click(&mut rt, "page-add-property");
     assert!(rt.find("add-row").is_some());
     rt.update(|s, _| {

@@ -1093,3 +1093,52 @@ fn deleting_an_unassigned_property_with_a_vocabulary_requires_confirmation_even_
     press(&mut rt, Key::Escape);
     assert!(rt.find("page-add-property").is_some());
 }
+
+fn element_rect(rt: &Runtime<App>, key: &str) -> [f32; 4] {
+    rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key)).unwrap_or_else(|| panic!("no element {key}")).rect
+}
+
+#[test]
+fn property_fields_keep_their_place_and_size_from_name_to_type_to_value() {
+    let (mut rt, _) = tagged_page();
+    let near = |a: f32, b: f32| (a - b).abs() < 0.5;
+    let name = element_rect(&rt, "property-name-1");
+    let value = element_rect(&rt, "property-value-1");
+    let button = element_rect(&rt, "page-add-property");
+    assert!(button[1] > name[1] + name[3], "the button is below the rows");
+
+    click(&mut rt, "property-value-1");
+    let open = element_rect(&rt, "property-input");
+    assert!(near(open[0], value[0]) && near(open[2], value[2]), "{open:?} {value:?}");
+    press(&mut rt, Key::Escape);
+
+    click(&mut rt, "page-add-property");
+    let draft = element_rect(&rt, "property-input");
+    assert!(near(draft[0], name[0]) && near(draft[2], name[2]) && near(draft[1], button[1]), "{draft:?} {name:?} {button:?}");
+    type_text(&mut rt, "Venue");
+    press(&mut rt, Key::Tab);
+    let kind = element_rect(&rt, "property-type");
+    assert!(near(element_rect(&rt, "property-name-3")[2], name[2]));
+    assert!(near(element_rect(&rt, "property-value-3")[0], value[0]));
+    press(&mut rt, Key::Enter);
+    let open = element_rect(&rt, "property-input");
+    assert!(near(open[0], value[0]) && near(open[2], value[2]), "the type sits inside the field: {open:?} {value:?}");
+    assert!(near(open[1], draft[1]) && near(open[3], draft[3]));
+    assert!((element_rect(&rt, "property-type")[0] - kind[0]).abs() < 10.0);
+}
+
+/// A list row is taller while open. Pressing something below it mustn't close it until the
+/// pointer is up, or the target would move out from under the press.
+#[test]
+fn pressing_below_an_open_list_row_saves_it_and_still_lands() {
+    let (mut rt, tags) = tagged_page();
+    click(&mut rt, "property-value-1");
+    type_text(&mut rt, "Loud");
+    let (x, y) = rt.find("page-add-property").unwrap();
+    rt.pointer_down(x, y);
+    settle(&mut rt);
+    rt.pointer_up(x, y);
+    settle(&mut rt);
+    assert_eq!(rt.state.albums()[1].properties.get(tags), ["Live", "Loud"]);
+    assert!(rt.find("add-row").is_some());
+}
