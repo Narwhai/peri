@@ -116,8 +116,10 @@ when unused. **Season** is an example of a Text property you can add yourself.
 | Date | Purchased: 2025-12-14 | `YYYY-MM-DD` |
 | Time | Best played at: 22:00 | `HH:MM` (24-hour clock) |
 | Date & time | First heard: 2025-12-14 22:00 | `YYYY-MM-DD HH:MM` |
+| Notes | A few paragraphs on what you heard | Plain text with line breaks |
 
 - Click a value to edit it. Type to narrow the suggestions for that property, or use ↑/↓. Enter or clicking away saves; Escape cancels. Dates and times stay as entered, without time zone conversion.
+- **Notes** are for longer writing. Enter starts a new line, and the field grows with the text. A note is saved as you write, and Escape or clicking away closes it without losing anything. At rest the page shows its first eight lines. Notes can be shown as a column, searched, and filtered by what they contain, but not sorted or grouped by. In **Manage properties** each is listed by its opening words.
 - Clear a single value and press Enter, or click × on a list item, which works without opening the field. Empty rows stay until you remove them. The trash button, shown as you point at a row, removes it **only from this album**.
 - Click a property's name to **change the row to another property**. Its values and place in the list move with it, and the old property stays as it is on other albums. A new name creates a property of the same type. If a value doesn't fit the other property's type, nothing changes and Peri says why. Escape or clicking away cancels.
 - To rename a property, change its type or delete it, choose **⋯** beside it in the dropdown, or the sliders button next to **Properties**. Names and list items reserve `/`.
@@ -150,7 +152,7 @@ as a column, filter, sort or group. A value’s view count includes only exact f
 
 To change a property's type, click the type beside its name and pick another. Peri says what
 would happen before you confirm. Every value in use has to fit the new type: a List with two
-values on one album can't become Text, and `great` can't become a Number. Columns, sorts,
+values on one album can't become Text, a note of several lines can't either, and `great` can't become a Number. Columns, sorts,
 groups and filters move to the new type, and a filter it can't express blocks the change.
 Leaving Text or List removes values that no album uses.
 
@@ -297,7 +299,7 @@ cargo test                                                   # unit + headless U
 PERI_MUSIC_DIR=~/Music cargo test --release real_library -- --ignored --nocapture
 PERI_MUSIC_FILE=song.flac cargo test --release real_output -- --ignored   # plays muted
 PERI_MUSIC_DIR=~/Music cargo test --release real_library_groups -- --ignored --nocapture
-cargo run -- --snap out.png --scene playing --theme light    # scenes: library playing search error grouped filter views sort albums album-list album properties album-properties property-manager property-merge property-type property-draft property-draft-value property-swap property-value property-columns artist related link label collab graph home queue queue-pinned
+cargo run -- --snap out.png --scene playing --theme light    # scenes: library playing search error grouped filter views sort albums album-list album properties album-properties property-manager property-merge property-type property-draft property-draft-value property-notes property-notes-edit property-notes-manager property-swap property-value property-columns artist related link label collab graph home queue queue-pinned
 ```
 
 Headless runs (`--snap`, `--script`, `--tree`) never open the audio device and keep views in memory.

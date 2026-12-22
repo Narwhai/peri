@@ -1,7 +1,7 @@
 //! Library-wide property maintenance. Build usage once per selection/change; drawing the
 //! dialog and filtering its rows never touch SQLite or walk the music library.
 use super::{AlbumId, App, HashMap, HashSet, Property, TextEdit, Views, Widths};
-use crate::properties::{Field, Properties, comparison_key};
+use crate::properties::{Field, Properties, comparison_key, excerpt};
 use crate::query::filter::{Condition, Group, Node, Operator};
 use crate::query::property::Kind;
 
@@ -364,11 +364,11 @@ impl App {
         let blocked = retype_views(&mut self.views.clone(), Field { kind, ..field });
         if !blocked.is_empty() {
             let names = blocked.iter().map(|n| format!("“{n}”")).collect::<Vec<_>>().join(", ");
-            return Err(format!("A filter in {names} wouldn’t work with the new type. Change or remove that filter first."));
+            return Err(format!("{names} filters, sorts or groups by this property in a way the new type doesn’t support. Change that first."));
         }
         let mut notes = vec!["Albums keep their values, and saved views keep working.".to_owned()];
         if let Some((from, to)) = plan.respelled.first() {
-            notes.push(format!("Values are rewritten to match the type, such as “{from}” to “{to}”."));
+            notes.push(format!("Values are rewritten to match the type, such as “{}” to “{}”.", excerpt(from), excerpt(to)));
         }
         match plan.dropped.as_slice() {
             [] => {}
@@ -407,8 +407,8 @@ impl App {
     }
 }
 
-/// Points every reference to the property at its new type. Returns the views with a filter the
-/// type can't express; there the condition is left blank.
+/// Points every reference to the property at its new type. Returns the views that use it in a
+/// way the type doesn't support; a filter condition it can't express is left blank there.
 fn retype_views(views: &mut Views, field: Field) -> Vec<String> {
     let retype = |p: &mut Property| {
         if matches!(p, Property::Custom(f) if f.id == field.id) {
@@ -432,7 +432,10 @@ fn retype_views(views: &mut Views, field: Field) -> Vec<String> {
         view.sorts.iter_mut().for_each(|s| retype(&mut s.property));
         view.group_by.iter_mut().for_each(|g| retype(&mut g.property));
         rekey(&mut view.widths);
-        if !retype_filter(&mut view.filter, field) {
+        // Long writing has no useful order, so it isn't offered for sorting or grouping either.
+        let property = Property::Custom(field);
+        let ordered = view.sorts.iter().any(|s| s.property == property) || view.group_by.is_some_and(|g| g.property == property);
+        if !retype_filter(&mut view.filter, field) || (ordered && field.kind == Kind::Notes) {
             blocked.push(view.name.clone());
         }
     }

@@ -40,6 +40,8 @@ const ZOOM_STEP: f32 = 0.1;
 const ZOOM_TOAST: Duration = Duration::from_millis(1200);
 /// How long filter edits wait for a pause before the views are saved.
 const SAVE_VIEWS_AFTER: Duration = Duration::from_millis(500);
+/// How long a pause in writing a note saves it.
+const SAVE_NOTE_AFTER: Duration = Duration::from_millis(1000);
 /// Arrow-key and slider-key seek step, in seconds.
 pub const SEEK_STEP: f64 = 5.0;
 /// Previous restarts the track instead when it has played longer than this.
@@ -241,6 +243,8 @@ pub struct App {
     /// Where a property field's last edit goes once its editor has closed: Rune still asks a
     /// field for its text after the handler that closed it.
     pub closed_input: TextEdit,
+    /// When the open note was last typed in, until it's saved.
+    pub note_unsaved: Option<std::time::Instant>,
     /// For each track, the index in `albums` of the album it is on; see `album_of`.
     album_index: Vec<Option<usize>>,
     /// Bumped whenever the tracks, albums or relations change; page models are keyed by it.
@@ -507,6 +511,7 @@ impl App {
             property_editor: None,
             property_manager: None,
             closed_input: TextEdit::new(""),
+            note_unsaved: None,
             album_index: Vec::new(),
             data_version: 0,
             pages: Pages::default(),
@@ -2614,7 +2619,7 @@ impl App {
         self.renaming = None;
         self.reorder = None;
         // Every way off the album page comes through here.
-        self.property_editor = None;
+        self.close_property_editor();
     }
 
     pub fn toggle_panel(&mut self, panel: Panel) {
@@ -2703,8 +2708,9 @@ fn file_uri(path: &Path) -> String {
     uri
 }
 
-/// `AppSpec::on_close`: saves the queue as the app closes.
+/// `AppSpec::on_close`: saves the queue and an open property as the app closes.
 pub fn on_close(s: &mut App, _tx: &mut Tx) {
+    s.close_property_editor();
     s.save_queue();
 }
 
@@ -2763,6 +2769,14 @@ pub fn poll(s: &mut App, now: f64, tx: &mut Tx) -> bool {
     match s.views_unsaved {
         Some(at) if at.elapsed() >= SAVE_VIEWS_AFTER => s.save_views(),
         Some(at) => tx.wake_after(SAVE_VIEWS_AFTER.saturating_sub(at.elapsed())),
+        None => {}
+    }
+    match s.note_unsaved {
+        Some(at) if at.elapsed() >= SAVE_NOTE_AFTER => {
+            s.save_note();
+            changed = true;
+        }
+        Some(at) => tx.wake_after(SAVE_NOTE_AFTER.saturating_sub(at.elapsed())),
         None => {}
     }
     changed |= s.poll_lastfm(now, tx);

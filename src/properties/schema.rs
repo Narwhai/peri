@@ -39,7 +39,7 @@ PRAGMA user_version = 2;";
 
 // A scalar belongs to the album row itself. Text and List use the same vocabulary;
 // composite foreign keys prevent assignments and redirects crossing property boundaries.
-const V3: &str = "
+pub(super) const V3: &str = "
 ALTER TABLE album_fields ADD COLUMN scalar TEXT;
 CREATE INDEX album_fields_property ON album_fields(property);
 CREATE TABLE property_values (
@@ -67,7 +67,25 @@ CREATE TABLE value_redirects (
 );
 PRAGMA user_version = 3;";
 
+// SQLite can't widen a CHECK in place. Swapping the column keeps the table, and with it every
+// reference to a property.
+const V4: &str = "
+ALTER TABLE properties RENAME COLUMN kind TO old_kind;
+ALTER TABLE properties ADD COLUMN kind TEXT NOT NULL DEFAULT 'text'
+    CHECK (kind IN ('text','list','number','date','time','datetime','notes'));
+UPDATE properties SET kind=old_kind;
+ALTER TABLE properties DROP COLUMN old_kind;
+PRAGMA user_version = 4;";
+
 fn migrate(db: &Connection, version: i64) -> Result<(), Error> {
+    if version < 3 {
+        migrate_to_v3(db, version)?;
+    }
+    db.execute_batch(V4)?;
+    Ok(())
+}
+
+fn migrate_to_v3(db: &Connection, version: i64) -> Result<(), Error> {
     if version == 0 {
         db.execute_batch(V1)?;
     }
@@ -116,23 +134,23 @@ impl Properties {
         db.busy_timeout(std::time::Duration::from_millis(250))?;
         db.execute_batch("PRAGMA foreign_keys = ON;")?;
         let version: i64 = db.query_row("PRAGMA user_version", [], |r| r.get(0))?;
-        if version > 3 {
+        if version > 4 {
             return Err("library.db needs a newer version of Peri".into());
         }
         db.execute_batch("PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL;")?;
         let mut warning = None;
         if let Some(dir) = dir {
-            if version == 1 || version == 2 {
+            if (1..4).contains(&version) {
                 // Don't migrate unless we have a snapshot of the old schema.
                 let folder = dir.join("library-backups");
                 std::fs::create_dir_all(&folder)?;
-                let name = format!("before-v3-{}.db", crate::listen::unix_now()?);
+                let name = format!("before-v4-{}.db", crate::listen::unix_now()?);
                 backup(&db, &folder.join(name))?;
-            } else if version == 3 {
+            } else if version == 4 {
                 warning = snapshot(&db, dir).err().map(|e| format!("Couldn't back up album properties: {e}"));
             }
         }
-        let tx = if version < 3 {
+        let tx = if version < 4 {
             let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
             migrate(&tx, version)?;
             tx

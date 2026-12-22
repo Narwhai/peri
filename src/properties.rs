@@ -9,7 +9,7 @@ use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, 
 use serde::{Deserialize, Serialize};
 
 use crate::album::AlbumId;
-use crate::query::property::{Kind, Property, Value, list, number, text};
+use crate::query::property::{Kind, Property, Value, list, number, one_line, text};
 
 mod conversion;
 mod schema;
@@ -47,13 +47,14 @@ fn read_kind<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Kind, D::Error> {
 }
 
 /// Stable database codes, also used by the picker. Duration is file metadata only.
-pub const TYPES: [(&str, &str, Kind); 6] = [
+pub const TYPES: [(&str, &str, Kind); 7] = [
     ("text", "Text", Kind::Text),
     ("list", "List", Kind::List),
     ("number", "Number", Kind::Number),
     ("date", "Date", Kind::Date),
     ("time", "Time", Kind::Time),
     ("datetime", "Date & time", Kind::DateTime),
+    ("notes", "Notes", Kind::Notes),
 ];
 
 impl Field {
@@ -66,6 +67,9 @@ impl Field {
     }
 
     pub fn normalize(self, input: &str) -> Result<String, Error> {
+        if self.kind == Kind::Notes {
+            return clean_note(input);
+        }
         let v = clean(input, 120)?;
         if self.kind == Kind::List && v.contains('/') {
             return Err("List items cannot contain “/”.".into());
@@ -112,7 +116,7 @@ impl Values {
         let items = self.get(field);
         match field.kind {
             Kind::List => list(items),
-            Kind::Text => text(items.first().map(String::as_str)),
+            Kind::Text | Kind::Notes => text(items.first().map(String::as_str)),
             kind => number(items.first().and_then(|s| kind.parse_number(s))),
         }
     }
@@ -214,6 +218,9 @@ impl Properties {
         if field.vocabulary() {
             let Some(vocab) = self.vocabulary.get(&field) else { return BTreeMap::new() };
             vocab.by_key.iter().map(|(key, id)| (key.clone(), vocab.labels[id].clone())).collect()
+        } else if field.kind == Kind::Notes {
+            // What one album's note says is no use on another.
+            BTreeMap::new()
         } else {
             self.albums.values().flat_map(|a| a.get(field)).map(|s| (comparison_key(s), s.clone())).collect()
         }
@@ -479,7 +486,7 @@ fn read_albums(db: &Connection, album: Option<&str>) -> Result<HashMap<AlbumId, 
         let field = Field { id: row.get(1)?, kind: read_type(row.get(2)?)? };
         let scalar: Option<String> = row.get(3)?;
         let label: Option<String> = row.get(4)?;
-        if scalar.as_deref().is_some_and(|s| field.kind.parse_number(s).is_none()) || label.is_some() && !field.vocabulary() {
+        if scalar.as_deref().is_some_and(|s| field.kind != Kind::Notes && field.kind.parse_number(s).is_none()) || label.is_some() && !field.vocabulary() {
             return Err("Invalid value type for album property".into());
         }
         let values = &mut Arc::make_mut(albums.entry(id).or_default()).0;
@@ -520,6 +527,30 @@ fn ensure_value(db: &Connection, property: i64, label: String) -> rusqlite::Resu
         Some(value) => Ok(value),
         None => Ok((insert_value(db, property, &label)?, label)),
     }
+}
+
+/// The start of a value, short enough to name it in a message or a list.
+pub fn excerpt(value: &str) -> String {
+    let line = one_line(value);
+    match line.char_indices().nth(60) {
+        Some((end, _)) => format!("{}…", line[..end].trim_end()),
+        None => line,
+    }
+}
+
+/// Far past anything typed by hand, but not a pasted book: every note stays in memory.
+const NOTE_LIMIT: usize = 20_000;
+
+fn clean_note(input: &str) -> Result<String, Error> {
+    let note = input.replace("\r\n", "\n").replace('\r', "\n");
+    let note = note.trim();
+    if note.is_empty() || note.chars().count() > NOTE_LIMIT {
+        return Err(format!("Enter between 1 and {NOTE_LIMIT} characters.").into());
+    }
+    if note.chars().any(|c| c.is_control() && !matches!(c, '\n' | '\t')) {
+        return Err("Notes can only hold text.".into());
+    }
+    Ok(note.to_owned())
 }
 
 fn clean(input: &str, limit: usize) -> Result<&str, Error> {

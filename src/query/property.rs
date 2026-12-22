@@ -79,6 +79,8 @@ pub enum Kind {
     Time,
     /// Calendar date and wall time, to the minute. No timezone conversion.
     DateTime,
+    /// Longer writing, line breaks and all. Searched and filtered by what it contains.
+    Notes,
 }
 
 impl Kind {
@@ -86,7 +88,7 @@ impl Kind {
     pub fn parse_number(self, input: &str) -> Option<f64> {
         let v = input.trim();
         match self {
-            Kind::Text | Kind::List => None,
+            Kind::Text | Kind::List | Kind::Notes => None,
             Kind::Number => v.parse::<f64>().ok().filter(|n| n.is_finite()),
             Kind::Duration => super::filter::parse_duration(v),
             Kind::Date => parse_date(v).map(|s| s as f64),
@@ -101,6 +103,7 @@ impl Kind {
     pub fn placeholder(self) -> &'static str {
         match self {
             Kind::Text | Kind::List => "Value",
+            Kind::Notes => "Write a note…",
             Kind::Number => "Number",
             Kind::Duration => "m:ss",
             Kind::Date => "YYYY-MM-DD",
@@ -351,6 +354,8 @@ impl Property {
     pub fn display(self, v: &Value) -> String {
         match v {
             Value::None => format!("No {}", self.label().to_lowercase()),
+            // A note's lines run together where there's only room for one.
+            Value::Text(s) if self.kind() == Kind::Notes => one_line(s),
             Value::Text(s) => s.clone(),
             Value::List(items) => items.join(", "),
             Value::Number(n) => match self.kind() {
@@ -363,6 +368,10 @@ impl Property {
             },
         }
     }
+}
+
+pub fn one_line(s: &str) -> String {
+    s.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 pub(crate) fn text(s: Option<&str>) -> Value {

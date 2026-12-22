@@ -21,7 +21,7 @@ pub struct KindPlan {
 
 /// `“A”, “B” and 3 more`
 fn sample(items: &[String]) -> String {
-    let shown: Vec<String> = items.iter().take(3).map(|s| format!("“{s}”")).collect();
+    let shown: Vec<String> = items.iter().take(3).map(|s| format!("“{}”", excerpt(s))).collect();
     match items.len().saturating_sub(3) {
         0 => shown.join(", "),
         n => format!("{} and {n} more", shown.join(", ")),
@@ -50,7 +50,7 @@ impl Properties {
         let checked = Field { id: 0, kind };
         let values: Vec<String> = values
             .iter()
-            .map(|v| checked.normalize(v).map_err(|_| format!("“{v}” doesn’t fit {name} ({}).", checked.type_label()).into()))
+            .map(|v| checked.normalize(v).map_err(|_| format!("“{}” doesn’t fit {name} ({}).", excerpt(v), checked.type_label()).into()))
             .collect::<Result<_, Error>>()?;
         let id = serde_json::to_string(album)?;
         self.update(Some(from), |db| {
@@ -114,7 +114,8 @@ impl Properties {
         }
         let verb = if unfit.len() == 1 { "doesn’t" } else { "don’t" };
         let expected = match kind {
-            Kind::List => "list items can’t contain “/”".to_owned(),
+            Kind::Text => "one line, up to 120 characters".to_owned(),
+            Kind::List => "one line without “/”, up to 120 characters".to_owned(),
             _ => format!("expected {}", kind.placeholder()),
         };
         Err(format!("{} {verb} fit {} ({expected}). Change or remove them first.", sample(&unfit), to.type_label()))

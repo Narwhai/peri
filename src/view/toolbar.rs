@@ -5,7 +5,7 @@ use rune_kit::{Kit, Placement, Select, TextInput, popover, scrim};
 
 use super::*;
 use crate::app::{App, Panel, QUEUE_ROW_H, Reorder, ReorderList};
-use crate::query::property::{Mode, Property};
+use crate::query::property::{Kind, Mode, Property};
 use crate::query::view::{Direction, GroupBy, Layout, Sort, View};
 use crate::icons;
 use crate::palette::Palette;
@@ -467,7 +467,7 @@ fn sort_body<'a>(s: &'a App, p: &'a Palette, kit: &'a Kit) -> impl FnOnce(&mut V
         }
         for (n, sort) in view.sorts.iter().enumerate() {
             let key = format!("sort{n}");
-            let prop = property_select(s, kit, layer, format!("{key}-prop"), sort.property, move |s, prop| {
+            let prop = property_select(s, kit, layer, format!("{key}-prop"), sort.property, ordered_properties(s), move |s, prop| {
                 s.views.active_mut().sorts[n].property = prop;
             });
             let dir = direction_button(format!("{key}-dir"), sort.direction, sort.property, p).on_press(move |s: &mut App| {
@@ -490,7 +490,7 @@ fn sort_body<'a>(s: &'a App, p: &'a Palette, kit: &'a Kit) -> impl FnOnce(&mut V
             }));
             body = body.child(r);
         }
-        let unused = Property::for_mode(view.mode).iter().copied().chain(personal_properties(s)).find(|p| !view.sorts.iter().any(|s| s.property == *p));
+        let unused = Property::for_mode(view.mode).iter().copied().chain(ordered_properties(s)).find(|p| !view.sorts.iter().any(|s| s.property == *p));
         if let Some(next) = unused {
             body = body.child(menu_row("add-sort", &icons::PLUS, "Add sort", p).on_press(move |s: &mut App| {
                 s.views.active_mut().sorts.push(Sort { property: next, direction: Direction::Asc });
@@ -519,7 +519,7 @@ fn group_body<'a>(s: &'a App, p: &'a Palette, kit: &'a Kit) -> impl FnOnce(&mut 
                 }));
             }
             Some(group) => {
-                let prop = property_select(s, kit, layer, "group-prop".into(), group.property, |s, prop| {
+                let prop = property_select(s, kit, layer, "group-prop".into(), group.property, ordered_properties(s), |s, prop| {
                     if let Some(g) = &mut s.views.active_mut().group_by {
                         g.property = prop;
                     }
@@ -794,14 +794,27 @@ pub(super) fn reorder_handle(key: String, list: ReorderList, n: usize, p: &Palet
 
 // Shared pieces
 
-fn personal_properties(s: &App) -> impl Iterator<Item = Property> + '_ {
+/// Personal properties worth sorting and grouping by: not notes, which have no useful order.
+fn ordered_properties(s: &App) -> impl Iterator<Item = Property> + '_ {
+    personal_properties(s).filter(|p| p.kind() != Kind::Notes)
+}
+
+pub(super) fn personal_properties(s: &App) -> impl Iterator<Item = Property> + '_ {
     s.properties.definitions.iter().map(|d| Property::Custom(d.field))
 }
 
-/// A select over every property; `set` applies the choice before the views save.
-pub(super) fn property_select(s: &App, kit: &Kit, layer: &mut Vec<El>, key: String, current: Property, set: impl Fn(&mut App, Property) + Clone + 'static) -> El {
+/// A select over `personal` and the built-in properties; `set` applies the choice before the views save.
+pub(super) fn property_select(
+    s: &App,
+    kit: &Kit,
+    layer: &mut Vec<El>,
+    key: String,
+    current: Property,
+    personal: impl Iterator<Item = Property>,
+    set: impl Fn(&mut App, Property) + Clone + 'static,
+) -> El {
     // Keep personal properties visible without scrolling past every credit role.
-    let labels: Vec<&str> = s.properties.definitions.iter().map(|d| d.name.as_str()).chain(Property::for_mode(s.mode()).iter().map(|p| p.label())).collect();
+    let labels: Vec<&str> = personal.map(|p| s.properties.label(p)).chain(Property::for_mode(s.mode()).iter().map(|p| p.label())).collect();
     select(s, kit, layer, key, &labels, s.properties.label(current), 128.0, move |s, label| {
         let chosen = Property::from_label(label).or_else(|| s.properties.definitions.iter().find(|d| d.name == label).map(|d| Property::Custom(d.field)));
         if let Some(prop) = chosen {
@@ -832,10 +845,9 @@ pub(super) fn select(s: &App, kit: &Kit, layer: &mut Vec<El>, key: String, optio
 }
 
 fn direction_button(key: String, direction: Direction, property: Property, p: &Palette) -> El {
-    use crate::query::property::Kind;
     let label = match (property.kind(), direction) {
-        (Kind::Text | Kind::List, Direction::Asc) => "A → Z",
-        (Kind::Text | Kind::List, Direction::Desc) => "Z → A",
+        (Kind::Text | Kind::List | Kind::Notes, Direction::Asc) => "A → Z",
+        (Kind::Text | Kind::List | Kind::Notes, Direction::Desc) => "Z → A",
         (Kind::Date | Kind::DateTime, Direction::Asc) => "Old → new",
         (Kind::Date | Kind::DateTime, Direction::Desc) => "New → old",
         (Kind::Time, Direction::Asc) => "Early → late",

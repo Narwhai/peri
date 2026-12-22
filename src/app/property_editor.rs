@@ -71,6 +71,15 @@ impl App {
         self.edit_property(edit);
     }
 
+    /// Closes the open cell for good, saving a value in it.
+    pub fn close_property_editor(&mut self) {
+        if let Some(edit) = self.property_editor.as_ref().map(|e| e.edit) {
+            self.leave_property(edit);
+        }
+        self.property_editor = None;
+        self.note_unsaved = None;
+    }
+
     /// The open cell's text. Never fails: a field can outlive the editor by one event.
     pub fn property_input(&mut self) -> &mut TextEdit {
         match &mut self.property_editor {
@@ -125,7 +134,9 @@ impl App {
             _ => "",
         };
         editor.input = TextEdit::new(initial);
-        editor.input.anchor = 0;
+        // Typing replaces a short value, but carries on from the end of a note.
+        let note = matches!(edit, Edit::Values(f) if f.kind == Kind::Notes);
+        editor.input.anchor = if note { initial.len() } else { 0 };
         editor.input.focus = initial.len();
         editor.input.focused = matches!(edit, Edit::Name(_) | Edit::Values(_) | Edit::Add);
     }
@@ -206,6 +217,30 @@ impl App {
         }
     }
 
+    /// Saves a note as it's written, so a crash or a closed window costs at most a few words.
+    /// The field and its undo history stay as they are.
+    pub fn save_note(&mut self) {
+        self.note_unsaved = None;
+        let Some(editor) = &self.property_editor else { return };
+        let Edit::Values(field) = editor.edit else { return };
+        if field.kind != Kind::Notes {
+            return;
+        }
+        let typed = editor.input.text.clone();
+        let values = self.properties.values(&editor.album);
+        let saved = values.get(field).first();
+        let ok = match saved {
+            Some(old) if typed.trim().is_empty() => self.update_property(field, Change::Remove(old)),
+            None if typed.trim().is_empty() => return,
+            Some(old) if field.normalize(&typed).is_ok_and(|new| new == *old) => return,
+            _ => self.update_property(field, Change::Set(&typed)),
+        };
+        if ok && let Some(editor) = &mut self.property_editor {
+            // Its type can't change any more.
+            editor.fresh = None;
+        }
+    }
+
     /// The open field lost focus to something else. A typed value is saved, as Enter would; an
     /// unfinished property name isn't, so a half-typed word never becomes a property.
     pub fn leave_property(&mut self, edit: Edit) {
@@ -222,7 +257,11 @@ impl App {
                 self.leave_property(Edit::Values(field));
             }
             Edit::Values(field) => {
-                self.submit_property();
+                if field.kind == Kind::Notes {
+                    self.save_note();
+                } else {
+                    self.submit_property();
+                }
                 if self.property_editor.as_ref().is_some_and(|e| e.error.is_none() && e.edit == Edit::Values(field)) {
                     self.edit_property(Edit::Idle);
                 }

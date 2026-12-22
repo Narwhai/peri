@@ -338,6 +338,20 @@ fn scene_properties(s: &mut App) {
     }
 }
 
+/// A note of a few paragraphs, open for writing.
+fn scene_notes(s: &mut App) {
+    scene_properties(s);
+    let notes = s.properties.define(None, "Listening notes", query::property::Kind::Notes).unwrap();
+    s.add_property(notes);
+    *s.property_input() = rune::TextEdit::new(
+        "Zither through Eno's treatments. The first half is all shimmer and forward motion; the second sits completely still.\n\n\
+         First heard on a night train through Switzerland. Put it on for Meditation #1 when the house is quiet.",
+    );
+    s.save_note();
+    s.edit_property(app::property_editor::Edit::Idle);
+    s.edit_property(app::property_editor::Edit::Values(notes));
+}
+
 /// Shared labels, an unused suggestion, and both overlapping and distinct assignments.
 fn scene_property_manager(s: &mut App) {
     scene_properties(s);
@@ -500,6 +514,15 @@ fn main() {
                 s.edit_property(app::property_editor::Edit::Add);
                 *s.property_input() = rune::TextEdit::new("Venue");
                 s.commit_property_name(false);
+            }),
+            ("property-notes", |s| {
+                scene_notes(s);
+                s.close_property_editor();
+            }),
+            ("property-notes-edit", scene_notes),
+            ("property-notes-manager", |s| {
+                scene_notes(s);
+                s.manage_property(s.named_property("Listening notes").unwrap());
             }),
             ("property-swap", |s| {
                 scene_properties(s);

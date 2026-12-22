@@ -11,7 +11,7 @@ only version source; a release tag is that version exactly (`0.1.0`, no `v`).
 ### Added
 
 - Album properties: new libraries start with two removable Lists, Tags and Mood. Add your own
-  Text, List, Number, Date, Time or Date & time properties, all edited in place on the album page.
+  Text, List, Number, Date, Time, Date & time or Notes properties, all edited in place on the album page.
   Click a name to change that row to another property, values included. Reuse suggested values, show them as track columns or filter,
   sort and group views by them. Stored locally in SQLite, never in the music files.
 - **Manage properties**, in Settings or on an album page, shows which albums and views use each

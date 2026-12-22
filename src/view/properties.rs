@@ -5,13 +5,16 @@ use crate::app::property_editor::{Edit, PropertyEditor};
 use crate::properties::{Field, TYPES};
 use crate::query::property::{Kind, Property};
 use rune::{Key, Tx};
-use rune_kit::{Placement, popover};
+use rune_kit::{Placement, TextArea, popover};
 
 /// The columns hold their widths whether a cell is open or not, so nothing moves sideways.
 const NAME: f32 = 120.0;
 const REMOVE: f32 = 24.0;
 const TYPE: f32 = 88.0;
 const CELL_H: f32 = 24.0;
+/// How much of a note shows at rest, and how tall its field grows before it scrolls.
+const NOTE_LINES: usize = 8;
+const NOTE_FIELD_LINES: usize = 16;
 
 pub(super) fn start(s: &mut App, tx: &mut Tx, a: usize, edit: Edit) {
     s.edit_album_property(a, edit);
@@ -127,7 +130,7 @@ fn property_row(s: &App, a: usize, editor: Option<&PropertyEditor>, f: Field, p:
             let chips = (f.kind == Kind::List && !values.is_empty())
                 .then(|| row().min_h(CELL_H).px(4.0).center_y().child(chips(a, f, values, p).grow(1.0).shrink().min_w(0.0)));
             let placeholder = if f.kind == Kind::List { "Add a value…" } else { f.kind.placeholder() };
-            col().gap(4.0).children(chips).child(line.child(text_field(e, placeholder, kind, kit)))
+            col().gap(4.0).children(chips).child(line.child(if f.kind == Kind::Notes { note_field(e, f, kind, kit) } else { text_field(e, placeholder, kind, kit) }))
         }
         _ => {
             let typed = editor.filter(|e| matches!(e.edit, Edit::Type(_)) && !e.input.text.is_empty()).map(|e| e.input.text.as_str());
@@ -179,6 +182,9 @@ fn value_cell(a: usize, f: Field, name: &str, typed: Option<&str>, values: &[Str
         text(typed.to_owned()).font(SMALL).color(p.tx).wrap()
     } else if values.is_empty() {
         text("Empty").key(key).font(SMALL).color(p.tx3)
+    } else if f.kind == Kind::Notes {
+        // Opening it shows the rest.
+        text(values[0].clone()).key(key).font(BODY).color(p.tx).max_lines(NOTE_LINES).py(3.0)
     } else if f.kind == Kind::List {
         chips(a, f, values, p).key(key)
     } else {
@@ -382,6 +388,51 @@ fn type_menu(editor: &PropertyEditor, f: Field, p: &Palette, kit: &Kit) -> El {
         })
     }));
     menu(rows, "property-type", 146.0, kit)
+}
+
+/// A note's field, as tall as what's in it. Enter starts a new line, so there's no key that
+/// submits; it's saved while it's written, and Escape closes it without throwing anything away.
+fn note_field(editor: &PropertyEditor, field: Field, trailing: Option<El>, kit: &Kit) -> El {
+    let edit = Edit::Values(field);
+    let area = TextArea::new(&editor.input).label("Note").placeholder(field.kind.placeholder()).width(None).auto_grow(3, NOTE_FIELD_LINES);
+    let area = match trailing {
+        Some(e) => area.trailing(e),
+        None => area,
+    };
+    area.on_edit(App::property_input)
+        .on_change(|s: &mut App, _| {
+            if let Some(e) = &mut s.property_editor {
+                e.error = None;
+            }
+            s.note_unsaved = Some(std::time::Instant::now());
+        })
+        .on_focus_change(move |s: &mut App, focused, _| {
+            if !focused {
+                s.leave_property(edit);
+            }
+        })
+        .on_key(move |s: &mut App, ev, _| {
+            if s.property_editor.as_ref().is_none_or(|e| e.input.preedit().is_some()) {
+                return false;
+            }
+            match ev.key {
+                Key::Escape => s.leave_property(edit),
+                Key::Enter if ev.mods.ctrl || ev.mods.cmd => s.leave_property(edit),
+                // Rune's own Enter submits, as in a chat, and leaves new lines to Shift+Enter.
+                Key::Enter => {
+                    let new_line = rune::KeyEvent { key: Key::Enter, mods: rune::Mods { shift: true, ..Default::default() } };
+                    s.property_input().key(&new_line, None);
+                    s.note_unsaved = Some(std::time::Instant::now());
+                }
+                _ => return false,
+            }
+            true
+        })
+        .build(kit)
+        .key("property-input")
+        .grow(1.0)
+        .shrink()
+        .min_w(0.0)
 }
 
 /// The open cell's field. Enter and Tab accept, Escape cancels, and leaving it saves a value.

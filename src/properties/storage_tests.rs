@@ -40,7 +40,7 @@ fn v2_migration_preserves_rows_scalars_and_property_scoped_spelling() {
     let backup = std::fs::read_dir(dir.join("library-backups")).unwrap().next().unwrap().unwrap().path();
     let version = |db: &Connection| db.query_row("PRAGMA user_version", [], |row| row.get::<_, i64>(0)).unwrap();
     assert_eq!(version(&Connection::open(backup).unwrap()), 2);
-    assert_eq!(version(props.db().unwrap()), 3);
+    assert_eq!(version(props.db().unwrap()), 4);
     let [season, tags, rating, when] = [0, 1, 2, 3].map(|i| props.definitions[i].field);
     assert!(props.values(&a).fields().eq([rating, when, tags, season]));
     assert_eq!(props.values(&a).get(rating), ["2.125"]);
@@ -219,4 +219,66 @@ fn invalid_single_value_assignments_block_migration_without_losing_v2_data() {
     assert_eq!(db.query_row("SELECT count(*) FROM album_properties", [], |r| r.get::<_, i64>(0)).unwrap(), 2);
     drop(db);
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn v3_upgrades_for_notes_with_every_reference_intact() {
+    let dir = temp("properties-v3");
+    let [a, _] = albums();
+    let id = serde_json::to_string(&a).unwrap();
+    let db = Connection::open(dir.join("library.db")).unwrap();
+    db.execute_batch("PRAGMA foreign_keys = ON;").unwrap();
+    for schema in [schema::V1, schema::V2, schema::V3] {
+        db.execute_batch(schema).unwrap();
+    }
+    db.execute_batch(
+        "INSERT INTO properties(id,name,name_key,kind) VALUES (4,'Season','season','text'), (7,'Rating','rating','number');
+         INSERT INTO property_values(id,property,label,label_key) VALUES (3,4,'Fall','fall'), (9,4,'Unused','unused');
+         INSERT INTO value_redirects(old_id,property,target_id) VALUES (2,4,3);",
+    )
+    .unwrap();
+    db.execute("INSERT INTO album_fields(album,property,scalar) VALUES (?1,7,'9.5'), (?1,4,NULL)", [&id]).unwrap();
+    db.execute("INSERT INTO album_values(album,property,value_id) VALUES (?1,4,3)", [&id]).unwrap();
+    drop(db);
+
+    let (mut props, warning) = Properties::load(Some(&dir)).unwrap();
+    assert!(warning.is_none());
+    let [season, rating] = [0, 1].map(|i| props.definitions[i].field);
+    assert_eq!((season.id, season.kind, rating.id, rating.kind), (4, Kind::Text, 7, Kind::Number));
+    assert!(props.values(&a).fields().eq([rating, season]));
+    assert_eq!((props.values(&a).get(rating), props.values(&a).get(season)), (&["9.5".to_owned()][..], &["Fall".to_owned()][..]));
+    assert_eq!(props.value_label(season, 2), Some("Fall"));
+    assert_eq!(props.choices(season).len(), 2);
+    let backup = std::fs::read_dir(dir.join("library-backups")).unwrap().next().unwrap().unwrap().path();
+    assert_eq!(Connection::open(backup).unwrap().query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0)).unwrap(), 3);
+    let broken = props.db().unwrap().prepare("PRAGMA foreign_key_check").unwrap().exists([]).unwrap();
+    assert!(!broken);
+    assert!(props.db().unwrap().execute("DELETE FROM properties WHERE id=7", []).is_err(), "still referenced");
+
+    let notes = props.define(None, "Notes", Kind::Notes).unwrap();
+    assert!(notes.id > 7);
+    props.change(&a, notes, Change::Set("  First line.\r\n\r\nSecond/third.\n ")).unwrap();
+    drop(props);
+    let (props, _) = Properties::load(Some(&dir)).unwrap();
+    assert_eq!(props.values(&a).get(notes), ["First line.\n\nSecond/third."]);
+    assert!(props.choices(notes).is_empty(), "one album's note isn't suggested on another");
+    drop(props);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn notes_convert_from_anything_single_and_back_only_when_short() {
+    let (mut props, _) = Properties::load(None).unwrap();
+    let [a, _] = albums();
+    let source = props.define(None, "Source", Kind::Text).unwrap();
+    props.change(&a, source, Change::Set("Vinyl")).unwrap();
+    let notes = props.change_kind(source, Kind::Notes).unwrap();
+    assert_eq!(props.values(&a).get(notes), ["Vinyl"]);
+    props.change(&a, notes, Change::Set("Vinyl.\nSecond pressing.")).unwrap();
+    let why = props.change_kind(notes, Kind::Text).unwrap_err().to_string();
+    assert!(why.contains("“Vinyl. Second pressing.”") && why.contains("one line"), "{why}");
+    let too_long = "x".repeat(20_001);
+    assert!(props.change(&a, notes, Change::Set(&too_long)).is_err());
+    props.change(&a, notes, Change::Set("CD")).unwrap();
+    assert_eq!(props.change_kind(notes, Kind::Text).unwrap().kind, Kind::Text);
 }

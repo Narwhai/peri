@@ -60,6 +60,7 @@ impl Operator {
         use Operator::*;
         match kind {
             Kind::Text => &[Is, IsNot, Contains, DoesNotContain, StartsWith, EndsWith, IsEmpty, IsNotEmpty],
+            Kind::Notes => &[Contains, DoesNotContain, IsEmpty, IsNotEmpty],
             Kind::List => &[Has, HasNot, Contains, DoesNotContain, IsEmpty, IsNotEmpty],
             Kind::Number | Kind::Duration | Kind::Date | Kind::Time | Kind::DateTime => &[Is, IsNot, Lt, Le, Gt, Ge, IsEmpty, IsNotEmpty],
         }
@@ -138,7 +139,7 @@ impl Condition {
 
     /// Whether the typed value can't be read for this property (a word where a year goes).
     pub fn is_invalid(&self) -> bool {
-        self.is_active() && self.op.takes_value() && self.property.kind() != Kind::Text && self.property.kind() != Kind::List && self.number().is_none()
+        self.is_active() && self.op.takes_value() && !matches!(self.property.kind(), Kind::Text | Kind::List | Kind::Notes) && self.number().is_none()
     }
 
     fn number(&self) -> Option<f64> {
@@ -157,7 +158,7 @@ impl Condition {
         }
         let needle = self.value.trim().to_lowercase();
         match self.property.kind() {
-            Kind::Text | Kind::List => {
+            Kind::Text | Kind::List | Kind::Notes => {
                 let items: Vec<String> = match value {
                     Value::Text(s) => vec![s.to_lowercase()],
                     Value::List(items) => items.iter().map(|s| s.to_lowercase()).collect(),

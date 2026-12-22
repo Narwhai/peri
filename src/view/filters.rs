@@ -4,7 +4,7 @@
 use rune::{El, TextEdit, col, el, row};
 use rune_kit::{Kit, TextInput};
 
-use super::toolbar::{hint, menu_row, property_select, select, small_icon_button};
+use super::toolbar::{hint, menu_row, personal_properties, property_select, select, small_icon_button};
 use crate::app::App;
 use crate::query::filter::{Condition, Conjunction, Group, Node, Operator};
 use crate::query::property::{Kind, Property};
@@ -83,7 +83,7 @@ fn condition(s: &App, p: &Palette, kit: &Kit, layer: &mut Vec<El>, c: &Condition
     let at: Vec<usize> = path.to_vec();
 
     let prop_path = at.clone();
-    let property = property_select(s, kit, layer, format!("cond{id}-prop"), c.property, move |s, prop| {
+    let property = property_select(s, kit, layer, format!("cond{id}-prop"), c.property, personal_properties(s), move |s, prop| {
         if let Some(Node::Condition(c)) = s.views.active_mut().filter.node_mut(&prop_path) {
             c.set_property(prop);
         }

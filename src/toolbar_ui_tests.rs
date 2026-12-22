@@ -1169,3 +1169,91 @@ fn list_items_look_the_same_at_rest_and_their_remove_buttons_work_without_openin
     assert!(rt.find("property-row-1").is_some());
     assert_eq!(rt.state.albums()[0].properties.get(tags), ["Live"]);
 }
+
+#[test]
+fn notes_take_several_lines_and_are_kept_however_they_are_left() {
+    use crate::query::property::Kind;
+    let (mut rt, _) = tagged_page();
+    let read = |rt: &Runtime<App>| rt.state.albums()[1].properties.get(rt.state.named_property("Notes").unwrap()).to_vec();
+    click(&mut rt, "page-add-property");
+    type_text(&mut rt, "Notes");
+    press(&mut rt, Key::Tab);
+    click(&mut rt, "property-kind/notes");
+    assert_eq!(rt.state.named_property("Notes").unwrap().kind, Kind::Notes);
+    let id = rt.state.named_property("Notes").unwrap().id;
+    type_text(&mut rt, "One");
+    press(&mut rt, Key::Enter);
+    type_text(&mut rt, "Two");
+    press(&mut rt, Key::Escape);
+    assert_eq!(read(&rt), ["One\nTwo"], "Escape keeps a note");
+    assert!(rt.find("property-input").is_none());
+    assert_eq!(rt.state.open_album(), Some(1));
+
+    let value = format!("property-value-{id}");
+    click(&mut rt, &value);
+    type_text(&mut rt, "!");
+    click(&mut rt, "page-title");
+    assert_eq!(read(&rt), ["One\nTwo!"], "it opens at the end rather than replacing everything");
+
+    click(&mut rt, &value);
+    type_text(&mut rt, "?");
+    assert!(rt.state.note_unsaved.is_some());
+    rt.update(|s, _| s.save_note());
+    settle(&mut rt);
+    assert_eq!(read(&rt), ["One\nTwo!?"], "saved while it's open");
+    type_text(&mut rt, " More");
+    rt.update(|s, tx| s.go_back(tx));
+    settle(&mut rt);
+    assert_eq!(read(&rt), ["One\nTwo!? More"], "and by leaving the page");
+
+    rt.update(|s, tx| s.show_album(1, tx));
+    settle(&mut rt);
+    click(&mut rt, &value);
+    for _ in 0.."One.Two!? More".len() {
+        rt.key(Key::Backspace.into());
+    }
+    settle(&mut rt);
+    press(&mut rt, Key::Escape);
+    assert!(read(&rt).is_empty(), "clearing it leaves an empty row");
+    assert!(rt.find(&format!("property-row-{id}")).is_some());
+}
+
+#[test]
+fn notes_are_searched_and_filtered_but_not_offered_for_sorting() {
+    use crate::app::property_manager::Action;
+    use crate::properties::Change;
+    use crate::query::filter::Condition;
+    use crate::query::property::Kind;
+    use crate::query::view::Sort;
+    let mut rt = runtime();
+    let notes = rt.state.properties.define(None, "Notes", Kind::Notes).unwrap();
+    let source = rt.state.properties.define(None, "Source", Kind::Text).unwrap();
+    let id = rt.state.albums()[1].id();
+    rt.update(|s, _| {
+        s.properties.change(&id, notes, Change::Set("Night train\nthrough Switzerland")).unwrap();
+        // Reattach the stored values to the albums.
+        s.set_library(crate::demo_tracks(), false);
+        let mut c = Condition::new(Property::Custom(notes));
+        assert_eq!(c.op, Operator::Contains);
+        c.value = "SWITZERLAND".into();
+        s.views.active_mut().filter.children = vec![Node::Condition(c)];
+        s.views_changed();
+    });
+    settle(&mut rt);
+    assert_eq!(rt.state.filtered, rt.state.albums()[1].tracks);
+    assert_eq!(Property::Custom(notes).display(&crate::query::property::Value::Text("a\n\nb".into())), "a b");
+
+    click(&mut rt, "sort");
+    click(&mut rt, "add-sort");
+    click(&mut rt, "sort0-prop-trigger");
+    let options: Vec<_> = rt.elements().into_iter().filter(|e| e.role == "option").filter_map(|e| e.label).collect();
+    assert!(options.iter().any(|o| o == "Source") && !options.iter().any(|o| o == "Notes"), "{options:?}");
+    press(&mut rt, Key::Escape);
+
+    rt.update(|s, _| {
+        s.views.active_mut().sorts = vec![Sort { property: Property::Custom(source), direction: Direction::Asc }];
+        s.manage_property(source);
+        s.manage(Action::ChangeType(Kind::Notes));
+    });
+    assert!(rt.state.property_manager.as_ref().unwrap().plan.is_err(), "a view sorts by it");
+}

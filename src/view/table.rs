@@ -102,7 +102,7 @@ pub fn width(p: Property) -> f32 {
 /// runs long (titles, names, folders), so those columns grow with the window, each in
 /// proportion to what its rows need. Numbers, dates and short labels keep to their content.
 fn grows(p: Property) -> bool {
-    matches!(p.kind(), Kind::Text | Kind::List) && !matches!(p, Property::Format | Property::ReleaseType)
+    matches!(p.kind(), Kind::Text | Kind::List | Kind::Notes) && !matches!(p, Property::Format | Property::ReleaseType)
 }
 
 /// The most a column measures to: one long title or credit list doesn't take the table.

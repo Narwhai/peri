@@ -2,7 +2,7 @@
 //! the value name, both usage counts and all actions share the same index.
 use super::*;
 use crate::app::property_manager::{Action, Manager, Sort};
-use crate::properties::{Field, TYPES, comparison_key};
+use crate::properties::{Field, TYPES, comparison_key, excerpt};
 use crate::query::property::{Kind, Property};
 use rune::{Key, ScrollSpec, Tx};
 use rune_kit::Dialog;
@@ -281,7 +281,7 @@ fn heading(m: &Manager, field: Field, name: &str, p: &Palette, kit: &Kit) -> El 
     let summary = row()
         .center_y()
         .child(inspect("manager-assigned", Action::FieldAlbums, count(m.albums.len(), "album")))
-        .child(text(format!(" ·  {}  · ", count(m.rows.len(), "value"))).font(SMALL).color(p.tx2))
+        .child(text(format!(" ·  {}  · ", count(m.rows.len(), if field.kind == Kind::Notes { "note" } else { "value" }))).font(SMALL).color(p.tx2))
         .child(inspect("manager-used-by", Action::FieldViews, count(m.uses.len(), "view")));
     col().gap(2.0).pb(3.0).child(line).child(summary)
 }
@@ -384,7 +384,7 @@ fn sort_button(m: &Manager, sort: Sort, p: &Palette) -> El {
 
 fn value_row(m: &Manager, field: Field, i: usize, p: &Palette, kit: &Kit) -> El {
     let entry = &m.rows[i];
-    let label = &entry.label;
+    let label = &excerpt(&entry.label);
     let mut line = row().w_full().h(38.0).center_y();
     if m.action == Action::Rename(i) {
         line = line
@@ -394,6 +394,7 @@ fn value_row(m: &Manager, field: Field, i: usize, p: &Palette, kit: &Kit) -> El 
             .child(save(if field.vocabulary() { "Rename" } else { "Replace…" }, p));
     } else {
         let edit_label = if field.vocabulary() { "Rename" } else { "Replace" };
+        let shown = text(label.clone()).font(BODY).color(p.tx).truncate().shrink();
         let name = button(format!("manager-value-{i}"), format!("{edit_label} {label}"), p)
             .grow(1.0)
             .shrink()
@@ -402,7 +403,9 @@ fn value_row(m: &Manager, field: Field, i: usize, p: &Palette, kit: &Kit) -> El 
             .cursor(Cursor::Text)
             .help(format!("{edit_label} “{label}” across the library"))
             .on_press_tx(move |s: &mut App, tx| edit(s, tx, Action::Rename(i)))
-            .child(text(label.clone()).font(BODY).color(p.tx).truncate().shrink());
+            .child(shown.clone());
+        // A note is its own album's writing: listed here, edited there.
+        let name = if field.kind == Kind::Notes { row().grow(1.0).shrink().min_w(0.0).px(7.0).child(shown) } else { name };
         let albums = disclosure(m, Action::Albums(i), format!("manager-albums-{i}"), format!("Albums using {label}"), p)
             .w(ALBUMS)
             .justify_end()
@@ -461,7 +464,9 @@ fn actions(m: &Manager, i: usize, field: Field, p: &Palette) -> El {
         .justify_end()
         .center_y()
         .gap(4.0)
-        .child(command(format!("manager-rename-{i}"), edit_label, p.tx, p).on_press_tx(move |s: &mut App, tx| edit(s, tx, Action::Rename(i))))
+        .children((field.kind != Kind::Notes).then(|| {
+            command(format!("manager-rename-{i}"), edit_label, p.tx, p).on_press_tx(move |s: &mut App, tx| edit(s, tx, Action::Rename(i)))
+        }))
         .children((vocab && m.rows.len() > 1).then(|| merge_button(i, p)))
         .child(command(format!("manager-delete-{i}"), delete_label, p.red, p).on_press_tx(move |s: &mut App, tx| {
             s.confirm_managed_change(i, None);
@@ -515,7 +520,7 @@ fn destinations(m: &Manager, i: usize, p: &Palette) -> El {
 
 fn impact(m: &Manager, field: Field, i: usize, target: Option<&str>, overlap: usize, p: &Palette) -> El {
     let entry = &m.rows[i];
-    let from = &entry.label;
+    let from = &excerpt(&entry.label);
     let albums = count(entry.albums.len(), "album");
     let views = count(entry.views.len(), "saved view");
     let blocked = field.vocabulary() && target.is_none() && !entry.views.is_empty();
