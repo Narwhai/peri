@@ -90,7 +90,7 @@ pub fn width(p: Property) -> f32 {
         Property::Track | Property::Disc => 44.0,
         Property::Year | Property::Format => 56.0,
         Property::Duration | Property::Tracks | Property::Plays => 60.0,
-        Property::Added | Property::LastPlayed | Property::ReleaseType => 96.0,
+        Property::Added | Property::LastPlayed | Property::ReleaseType | Property::ReleaseCountry | Property::ReleaseDate | Property::OriginalReleaseDate | Property::ReleaseStatus => 96.0,
         Property::Folder => 260.0,
         Property::Album | Property::Label | Property::Genre => 180.0,
         Property::Title => 200.0,
@@ -102,7 +102,7 @@ pub fn width(p: Property) -> f32 {
 /// runs long (titles, names, folders), so those columns grow with the window, each in
 /// proportion to what its rows need. Numbers, dates and short labels keep to their content.
 fn grows(p: Property) -> bool {
-    matches!(p.kind(), Kind::Text | Kind::List | Kind::Notes) && !matches!(p, Property::Format | Property::ReleaseType)
+    matches!(p.kind(), Kind::Text | Kind::List | Kind::Notes) && !matches!(p, Property::Format | Property::ReleaseType | Property::ReleaseCountry | Property::ReleaseStatus)
 }
 
 /// The most a column measures to: one long title or credit list doesn't take the table.

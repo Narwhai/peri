@@ -3,14 +3,14 @@
 
 use std::collections::HashMap;
 
-use crate::query::property::{Property, Record, Value, list, number, text};
+use crate::query::property::{PartialDate, Property, Record, Value, date, list, number, text};
 use crate::credits::{self, Credit};
 use crate::library::Track;
 
 pub const UNKNOWN_ALBUM: &str = "Unknown album";
 
-/// What kind of release an album is, from its release type tag (`RELEASETYPE`, "MusicBrainz
-/// Album Type") and compilation flag. Untagged releases count as albums.
+/// The section an album is listed under: its primary release type, or Compilation for any
+/// compilation. [`ReleaseTypes`] has every type it's tagged with.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum ReleaseType {
     #[default]
@@ -20,25 +20,77 @@ pub enum ReleaseType {
     Compilation,
 }
 
+/// Every release type a song's tags give, as shown and without repeats: the primary type
+/// ("Album", "EP"), then the others ("Remix", "Live"). Never empty: untagged releases count
+/// as albums.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReleaseTypes(Vec<String>);
+
+impl Default for ReleaseTypes {
+    fn default() -> ReleaseTypes {
+        ReleaseTypes(vec![ReleaseType::Album.label().to_string()])
+    }
+}
+
+impl ReleaseTypes {
+    /// Reads the release type tag (`RELEASETYPE`, "MusicBrainz Album Type"), one value per type or
+    /// several in one ("album; compilation; remix"), and the compilation flag ("1").
+    pub fn parse<'a>(values: impl Iterator<Item = &'a str>, compilation: Option<&str>) -> ReleaseTypes {
+        let mut names: Vec<String> = Vec::new();
+        let mut add = |name: String| {
+            if !names.contains(&name) {
+                names.push(name);
+            }
+        };
+        for value in values {
+            // MusicBrainz names one type with the `/` that joins several in ID3v2.3.
+            let value = value.to_lowercase().replace("mixtape/street", "mixtape");
+            value.split([';', '/', ',', '\0']).map(str::trim).filter(|t| !t.is_empty()).for_each(|t| add(type_label(t)));
+        }
+        if compilation.is_some_and(|c| matches!(c.trim().to_lowercase().as_str(), "1" | "true" | "yes")) {
+            add(ReleaseType::Compilation.label().to_string());
+        }
+        if names.is_empty() { ReleaseTypes::default() } else { ReleaseTypes(names) }
+    }
+
+    pub fn names(&self) -> &[String] {
+        &self.0
+    }
+
+    /// The section it belongs in. Types with none of their own (broadcast, other) count as albums.
+    pub fn kind(&self) -> ReleaseType {
+        [ReleaseType::Compilation, ReleaseType::Ep, ReleaseType::Single]
+            .into_iter()
+            .find(|kind| self.0.iter().any(|name| name == kind.label()))
+            .unwrap_or_default()
+    }
+
+    /// "Album", "EP, Remix" or "Live": a live album goes without saying it's an album.
+    pub fn summary(&self) -> String {
+        let album = ReleaseType::Album.label();
+        let others: Vec<&str> = self.0.iter().map(String::as_str).filter(|name| *name != album).collect();
+        if others.is_empty() { album.to_string() } else { others.join(", ") }
+    }
+}
+
+/// How a lowercased release type reads: "EP", "DJ-mix", "Live".
+fn type_label(tag: &str) -> String {
+    match tag {
+        "ep" => "EP".to_string(),
+        "dj-mix" => "DJ-mix".to_string(),
+        _ => capitalized(tag),
+    }
+}
+
+/// `text` with its first letter in upper case.
+pub fn capitalized(text: &str) -> String {
+    let mut chars = text.chars();
+    chars.next().map_or_else(String::new, |c| c.to_uppercase().chain(chars).collect())
+}
+
 impl ReleaseType {
     /// In the order artist pages list them.
     pub const ALL: [ReleaseType; 4] = [ReleaseType::Album, ReleaseType::Ep, ReleaseType::Single, ReleaseType::Compilation];
-
-    /// Reads the release type tag ("album", "EP", "album; compilation; remix") and the
-    /// compilation flag ("1"). A compilation is one by either; else the primary type decides,
-    /// and types other than EP and single (broadcast, other) count as albums.
-    pub fn parse(release_type: Option<&str>, compilation: Option<&str>) -> ReleaseType {
-        let types: Vec<String> = release_type.unwrap_or_default().split([';', '/', ',']).map(|t| t.trim().to_lowercase()).filter(|t| !t.is_empty()).collect();
-        let flagged = compilation.is_some_and(|c| matches!(c.trim().to_lowercase().as_str(), "1" | "true" | "yes"));
-        if flagged || types.iter().any(|t| t == "compilation") {
-            return ReleaseType::Compilation;
-        }
-        match types.first().map(String::as_str) {
-            Some("ep") => ReleaseType::Ep,
-            Some("single") => ReleaseType::Single,
-            _ => ReleaseType::Album,
-        }
-    }
 
     pub fn label(self) -> &'static str {
         match self {
@@ -80,7 +132,12 @@ pub struct Album {
     pub album_artists: Vec<String>,
     pub year: Option<u32>,
     /// From the first song.
-    pub release_type: ReleaseType,
+    pub release_types: ReleaseTypes,
+    /// Each from the first song that has one.
+    pub release_country: Option<String>,
+    pub release_date: Option<PartialDate>,
+    pub original_release_date: Option<PartialDate>,
+    pub release_status: Option<String>,
     /// Indices into the library, in disc then track order.
     pub tracks: Vec<usize>,
     /// Whether these are the artist's songs that have no album tag.
@@ -165,7 +222,11 @@ impl Record for Album {
             Property::Featured => list(&self.featured),
             Property::Genre => list(&self.genres),
             Property::Year => number(self.year.map(f64::from)),
-            Property::ReleaseType => Value::Text(self.release_type.label().to_string()),
+            Property::ReleaseType => list(self.release_types.names()),
+            Property::ReleaseCountry => text(self.release_country.as_deref()),
+            Property::ReleaseDate => date(self.release_date),
+            Property::OriginalReleaseDate => date(self.original_release_date),
+            Property::ReleaseStatus => text(self.release_status.as_deref()),
             Property::Composer
             | Property::Lyricist
             | Property::Writer
@@ -215,7 +276,11 @@ pub fn build(tracks: &[Track]) -> Vec<Album> {
                 artist: artist.clone(),
                 album_artists: if t.album_artists.is_empty() { t.artists.iter().filter(|a| !t.featured.contains(a)).cloned().collect() } else { t.album_artists.clone() },
                 year,
-                release_type: t.release_type,
+                release_types: t.release_types.clone(),
+                release_country: None,
+                release_date: None,
+                original_release_date: None,
+                release_status: None,
                 tracks: Vec::new(),
                 unknown: title.is_none(),
                 genres: Vec::new(),
@@ -245,6 +310,14 @@ pub fn build(tracks: &[Track]) -> Vec<Album> {
         if a.label.is_none() {
             a.label = t.label.clone();
         }
+        if a.release_country.is_none() {
+            a.release_country = t.release_country.clone();
+        }
+        if a.release_status.is_none() {
+            a.release_status = t.release_status.clone();
+        }
+        a.release_date = a.release_date.or(t.release_date);
+        a.original_release_date = a.original_release_date.or(t.original_release_date);
         if let Some(ext) = t.path.extension().and_then(|e| e.to_str()) {
             merge(&mut a.formats, &[ext.to_lowercase()]);
         }
@@ -349,25 +422,43 @@ mod tests {
     }
 
     #[test]
-    fn release_types_read_from_the_tag_and_compilation_flag() {
-        let parse = ReleaseType::parse;
-        assert_eq!(parse(Some("EP"), None), ReleaseType::Ep);
-        assert_eq!(parse(Some("single"), Some("0")), ReleaseType::Single);
-        assert_eq!(parse(Some("Album"), Some("0")), ReleaseType::Album);
-        assert_eq!(parse(Some("album;remix"), None), ReleaseType::Album);
-        assert_eq!(parse(Some("album; compilation; remix"), None), ReleaseType::Compilation);
-        assert_eq!(parse(None, Some("1")), ReleaseType::Compilation);
-        assert_eq!(parse(Some("broadcast"), None), ReleaseType::Album);
-        assert_eq!(parse(None, None), ReleaseType::Album, "untagged counts as an album");
+    fn release_types_read_from_every_tag_value_and_the_compilation_flag() {
+        let parse = |tags: &[&str], flag: Option<&str>| {
+            let types = ReleaseTypes::parse(tags.iter().copied(), flag);
+            (types.names().join("+"), types.kind(), types.summary())
+        };
+        let read = |names: &str, kind, summary: &str| (names.to_string(), kind, summary.to_string());
+        assert_eq!(parse(&["EP"], None), read("EP", ReleaseType::Ep, "EP"));
+        assert_eq!(parse(&["single"], Some("0")), read("Single", ReleaseType::Single, "Single"));
+        assert_eq!(parse(&["Album"], Some("0")), read("Album", ReleaseType::Album, "Album"));
+        assert_eq!(parse(&["album;remix"], None), read("Album+Remix", ReleaseType::Album, "Remix"));
+        assert_eq!(parse(&["ep/live"], None), read("EP+Live", ReleaseType::Ep, "EP, Live"));
+        // Chuquimamani-Condori's "Edits", one value per type.
+        assert_eq!(parse(&["album", "compilation", "remix"], None), read("Album+Compilation+Remix", ReleaseType::Compilation, "Compilation, Remix"));
+        assert_eq!(parse(&["album", "compilation"], Some("1")), read("Album+Compilation", ReleaseType::Compilation, "Compilation"));
+        assert_eq!(parse(&[], Some("1")), read("Compilation", ReleaseType::Compilation, "Compilation"));
+        assert_eq!(parse(&["album", "dj-mix"], None), read("Album+DJ-mix", ReleaseType::Album, "DJ-mix"));
+        assert_eq!(parse(&["Album", "Mixtape/Street"], None), read("Album+Mixtape", ReleaseType::Album, "Mixtape"));
+        assert_eq!(parse(&["broadcast"], None), read("Broadcast", ReleaseType::Album, "Broadcast"));
+        assert_eq!(parse(&["", " "], None), read("Album", ReleaseType::Album, "Album"), "untagged counts as an album");
     }
 
     #[test]
-    fn an_album_takes_its_release_type_from_its_songs() {
-        let mut t = song("s1", Some("Lucky"), None, "Erika de Casier", Some(2019), None, 1);
-        t.release_type = ReleaseType::Single;
-        let albums = build(&[t]);
-        assert_eq!(albums[0].release_type, ReleaseType::Single);
-        assert_eq!(albums[0].value(Property::ReleaseType), Value::Text("Single".into()));
+    fn an_album_takes_its_release_details_from_its_songs() {
+        let mut first = song("s1", Some("Lucky"), None, "Erika de Casier", Some(2019), None, 1);
+        first.release_types = ReleaseTypes::parse(["single", "live"].into_iter(), None);
+        let mut second = song("s2", Some("Lucky"), None, "Erika de Casier", Some(2019), None, 2);
+        second.release_country = Some("Japan".into());
+        second.release_date = PartialDate::parse("2019-05-17");
+        second.original_release_date = PartialDate::parse("2018");
+        second.release_status = Some("Official".into());
+        let albums = build(&[first, second]);
+        assert_eq!(albums[0].release_types.kind(), ReleaseType::Single);
+        assert_eq!(albums[0].value(Property::ReleaseType), Value::List(vec!["Single".into(), "Live".into()]));
+        assert_eq!(albums[0].value(Property::ReleaseCountry), Value::Text("Japan".into()));
+        assert_eq!(Property::ReleaseDate.display(&albums[0].value(Property::ReleaseDate)), "2019-05-17");
+        assert_eq!(Property::OriginalReleaseDate.display(&albums[0].value(Property::OriginalReleaseDate)), "2018");
+        assert_eq!(albums[0].value(Property::ReleaseStatus), Value::Text("Official".into()));
     }
 
     #[test]

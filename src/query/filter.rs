@@ -127,6 +127,20 @@ impl Condition {
         self.value_id = None;
     }
 
+    /// Release type was one piece of text before it was a list. A filter saved then keeps its
+    /// meaning under an operator lists offer.
+    pub(super) fn repair_operator(&mut self) {
+        if self.property != Property::ReleaseType {
+            return;
+        }
+        self.op = match self.op {
+            Operator::Is => Operator::Has,
+            Operator::IsNot => Operator::HasNot,
+            Operator::StartsWith | Operator::EndsWith => Operator::Contains,
+            op => op,
+        };
+    }
+
     pub fn exact(&self) -> bool {
         matches!(self.op, Operator::Is | Operator::IsNot | Operator::Has | Operator::HasNot) && self.is_active()
     }
@@ -162,7 +176,7 @@ impl Condition {
                 let items: Vec<String> = match value {
                     Value::Text(s) => vec![s.to_lowercase()],
                     Value::List(items) => items.iter().map(|s| s.to_lowercase()).collect(),
-                    Value::None | Value::Number(_) => Vec::new(),
+                    Value::None | Value::Number(_) | Value::Date(_) => Vec::new(),
                 };
                 let any = |f: &dyn Fn(&str) -> bool| items.iter().any(|s| f(s));
                 match self.op {
@@ -179,9 +193,12 @@ impl Condition {
                 // A value that can't be read filters nothing out, so a half-typed number
                 // doesn't empty the list.
                 let Some(want) = self.number() else { return true };
-                let Value::Number(have) = value else {
+                let have = match value {
+                    Value::Number(n) => n,
+                    // A date that's only a year or month counts as its first day.
+                    Value::Date(d) => d.start() as f64,
                     // A song without the property only matches "is not".
-                    return self.op == Operator::IsNot;
+                    _ => return self.op == Operator::IsNot,
                 };
                 let (have, want) = match self.property.kind() {
                     // Dates compare by day, and durations by whole seconds as shown.
@@ -285,6 +302,15 @@ impl Group {
                 !g.children.is_empty()
             }
         });
+    }
+
+    pub(super) fn repair_operators(&mut self) {
+        for node in &mut self.children {
+            match node {
+                Node::Condition(c) => c.repair_operator(),
+                Node::Group(g) => g.repair_operators(),
+            }
+        }
     }
 
     /// Conditions in this group and every group inside it.

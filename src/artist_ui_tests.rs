@@ -336,7 +336,7 @@ fn eps_and_singles_list_apart_from_albums_on_the_artist_page_and_in_search() {
     ep.year = Some(2020);
     ep.album_artist = Some("Armand Hammer".into());
     ep.tagged = TaggedArtists { artists: strings(&["Armand Hammer"]), ..TaggedArtists::default() };
-    ep.release_type = crate::album::ReleaseType::Ep;
+    ep.release_types = crate::album::ReleaseTypes::parse(["ep"].into_iter(), None);
     tracks.push(ep);
     let mut rt = runtime();
     rt.update(|s, _| s.set_library(tracks, false));

@@ -49,7 +49,7 @@ pub fn grid_row_h(width: f32, size: f32) -> f32 {
 
 /// "EP • 2024 • 4 tracks • 12:08", skipping what isn't known.
 fn meta(a: &Album, with_length: bool) -> String {
-    let mut parts = vec![a.release_type.label().to_string()];
+    let mut parts = vec![a.release_types.summary()];
     if let Some(y) = a.year {
         parts.push(y.to_string());
     }
@@ -609,6 +609,6 @@ pub(super) fn small_card(s: &App, key: &str, o: usize, artists: bool, width: f32
         card = card.child(text(other.artist_name().to_string()).font(SMALL).color(p.tx2).truncate());
     }
     let year = other.year.map(|y| y.to_string()).unwrap_or_default();
-    let line = if other.release_type == ReleaseType::Album { year } else { [other.release_type.label().to_string(), year].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join("  •  ") };
+    let line = if other.release_types.names() == [ReleaseType::Album.label()] { year } else { [other.release_types.summary(), year].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join("  •  ") };
     card.child(text(line).font(SMALL).color(p.tx3))
 }

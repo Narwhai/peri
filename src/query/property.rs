@@ -34,8 +34,15 @@ pub enum Property {
     Album,
     Genre,
     Year,
-    /// Album, EP, single or compilation.
+    /// The primary type and any others: "Album", "Remix".
     ReleaseType,
+    ReleaseCountry,
+    /// This edition's own date.
+    ReleaseDate,
+    /// When the release first came out, in any edition.
+    OriginalReleaseDate,
+    /// Official, bootleg, promotion…
+    ReleaseStatus,
     Composer,
     Lyricist,
     Writer,
@@ -120,10 +127,12 @@ pub enum Value {
     Text(String),
     List(Vec<String>),
     Number(f64),
+    /// A date from a tag, which may be only a year or a month.
+    Date(PartialDate),
 }
 
 impl Property {
-    pub const ALL: [Property; 28] = [
+    pub const ALL: [Property; 32] = [
         Property::Title,
         Property::Artist,
         Property::Featured,
@@ -132,6 +141,10 @@ impl Property {
         Property::Genre,
         Property::Year,
         Property::ReleaseType,
+        Property::ReleaseCountry,
+        Property::ReleaseDate,
+        Property::OriginalReleaseDate,
+        Property::ReleaseStatus,
         Property::Composer,
         Property::Lyricist,
         Property::Writer,
@@ -157,7 +170,7 @@ impl Property {
     /// The properties a mode offers. Albums drop the per-song ones and add a track count;
     /// "Title" is the album's title there.
     pub fn for_mode(mode: Mode) -> &'static [Property] {
-        const ALBUM: [Property; 26] = [
+        const ALBUM: [Property; 30] = [
             Property::Title,
             Property::AlbumArtist,
             Property::Artist,
@@ -165,6 +178,10 @@ impl Property {
             Property::Genre,
             Property::Year,
             Property::ReleaseType,
+            Property::ReleaseCountry,
+            Property::ReleaseDate,
+            Property::OriginalReleaseDate,
+            Property::ReleaseStatus,
             Property::Composer,
             Property::Lyricist,
             Property::Writer,
@@ -213,6 +230,10 @@ impl Property {
             | Property::Genre
             | Property::Year
             | Property::ReleaseType
+            | Property::ReleaseCountry
+            | Property::ReleaseDate
+            | Property::OriginalReleaseDate
+            | Property::ReleaseStatus
             | Property::Label
             | Property::Track
             | Property::Disc
@@ -238,6 +259,10 @@ impl Property {
             Property::Genre => "Genre",
             Property::Year => "Year",
             Property::ReleaseType => "Release type",
+            Property::ReleaseCountry => "Release country",
+            Property::ReleaseDate => "Release date",
+            Property::OriginalReleaseDate => "Original release date",
+            Property::ReleaseStatus => "Release status",
             Property::Label => "Label",
             Property::Track => "Track number",
             Property::Disc => "Disc number",
@@ -269,8 +294,8 @@ impl Property {
     pub fn kind(self) -> Kind {
         match self {
             Property::Custom(field) => field.kind,
-            Property::Title | Property::Album | Property::ReleaseType | Property::Label | Property::Format | Property::Folder => Kind::Text,
-            Property::Artist | Property::Featured | Property::AlbumArtist | Property::Genre => Kind::List,
+            Property::Title | Property::Album | Property::ReleaseCountry | Property::ReleaseStatus | Property::Label | Property::Format | Property::Folder => Kind::Text,
+            Property::Artist | Property::Featured | Property::AlbumArtist | Property::Genre | Property::ReleaseType => Kind::List,
             Property::Composer
             | Property::Lyricist
             | Property::Writer
@@ -284,7 +309,7 @@ impl Property {
             | Property::DjMixer => Kind::List,
             Property::Year | Property::Track | Property::Disc | Property::Tracks | Property::Plays => Kind::Number,
             Property::Duration => Kind::Duration,
-            Property::Added | Property::LastPlayed => Kind::Date,
+            Property::Added | Property::LastPlayed | Property::ReleaseDate | Property::OriginalReleaseDate => Kind::Date,
         }
     }
 
@@ -303,7 +328,11 @@ impl Property {
             Property::Album => text(t.album.as_deref()),
             Property::Genre => list(&t.genres),
             Property::Year => number(t.year.map(f64::from)),
-            Property::ReleaseType => Value::Text(t.release_type.label().to_string()),
+            Property::ReleaseType => list(t.release_types.names()),
+            Property::ReleaseCountry => text(t.release_country.as_deref()),
+            Property::ReleaseDate => date(t.release_date),
+            Property::OriginalReleaseDate => date(t.original_release_date),
+            Property::ReleaseStatus => text(t.release_status.as_deref()),
             Property::Label => text(t.label.as_deref()),
             Property::Track => number(t.number.map(f64::from)),
             Property::Disc => number(t.disc.map(f64::from)),
@@ -358,6 +387,7 @@ impl Property {
             Value::Text(s) if self.kind() == Kind::Notes => one_line(s),
             Value::Text(s) => s.clone(),
             Value::List(items) => items.join(", "),
+            Value::Date(d) => d.to_string(),
             Value::Number(n) => match self.kind() {
                 Kind::Duration => crate::view::clock(*n),
                 Kind::Date => format_date(*n as i64),
@@ -386,6 +416,10 @@ pub(crate) fn number(n: Option<f64>) -> Value {
     n.map_or(Value::None, Value::Number)
 }
 
+pub(crate) fn date(d: Option<PartialDate>) -> Value {
+    d.map_or(Value::None, Value::Date)
+}
+
 impl Record for Track {
     fn value(&self, p: Property) -> Value {
         p.track_value(self)
@@ -409,6 +443,7 @@ impl Value {
             (Value::None, _) => Ordering::Greater,
             (_, Value::None) => Ordering::Less,
             (Value::Number(a), Value::Number(b)) => a.total_cmp(b),
+            (Value::Date(a), Value::Date(b)) => a.cmp(b),
             (a, b) => natural(&a.sort_text(), &b.sort_text()),
         }
     }
@@ -419,6 +454,7 @@ impl Value {
             Value::Text(s) => s.to_lowercase(),
             Value::List(items) => items.join(", ").to_lowercase(),
             Value::Number(n) => format_number(*n),
+            Value::Date(d) => d.to_string(),
         }
     }
 }
@@ -460,6 +496,55 @@ fn natural(a: &str, b: &str) -> Ordering {
 
 pub fn format_number(n: f64) -> String {
     if n.fract() == 0.0 && n.abs() < 1e15 { format!("{}", n as i64) } else { format!("{n:.2}") }
+}
+
+/// A date as precise as its tag: "2025-09-26", "2024-04" or "2020". A less precise one sorts
+/// before the dates it covers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct PartialDate {
+    year: u32,
+    month: Option<u32>,
+    day: Option<u32>,
+}
+
+impl PartialDate {
+    /// Reads "2025-09-26", with `/` or `.` between the parts too, and drops a time after it. A
+    /// month or day that can't be one is left out.
+    pub fn parse(s: &str) -> Option<PartialDate> {
+        let mut parts = s.trim().splitn(3, ['-', '/', '.']);
+        let year = parts.next()?.parse().ok().filter(|y| (1000..=9999).contains(y))?;
+        let month = parts.next().and_then(|m| m.parse().ok()).filter(|m| (1..=12).contains(m));
+        let day = month.and_then(|m| {
+            let digits: String = parts.next()?.chars().take_while(char::is_ascii_digit).collect();
+            let d = digits.parse().ok()?;
+            (civil_from_days(days_from_civil(i64::from(year), m, d)) == (i64::from(year), m, d)).then_some(d)
+        });
+        Some(PartialDate { year, month, day })
+    }
+
+    /// The most precise of several tags' dates, the first of those that tie.
+    pub fn best<'a>(tags: impl Iterator<Item = &'a str>) -> Option<PartialDate> {
+        tags.filter_map(PartialDate::parse).reduce(|best, d| if d.precision() > best.precision() { d } else { best })
+    }
+
+    fn precision(self) -> u8 {
+        u8::from(self.month.is_some()) + u8::from(self.day.is_some())
+    }
+
+    /// Seconds since the Unix epoch at the start of its first day, which is what filters compare.
+    pub fn start(self) -> i64 {
+        days_from_civil(i64::from(self.year), self.month.unwrap_or(1), self.day.unwrap_or(1)) * 86_400
+    }
+}
+
+impl std::fmt::Display for PartialDate {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{:04}", self.year)?;
+        for part in [self.month, self.day].into_iter().flatten() {
+            write!(f, "-{part:02}")?;
+        }
+        Ok(())
+    }
 }
 
 const DAY: f64 = 86_400.0;
@@ -539,6 +624,27 @@ mod tests {
         assert_eq!(parse_date("2024-02-29").map(format_date).as_deref(), Some("2024-02-29"));
         assert_eq!(parse_date("2024-13-01"), None);
         assert_eq!(parse_date("soon"), None);
+    }
+
+    #[test]
+    fn tag_dates_keep_their_precision() {
+        let shown = |s: &str| PartialDate::parse(s).map(|d| d.to_string());
+        assert_eq!(shown("2025-09-26").as_deref(), Some("2025-09-26"));
+        assert_eq!(shown("2025/9/6").as_deref(), Some("2025-09-06"));
+        assert_eq!(shown("2025-09-26T00:00:00Z").as_deref(), Some("2025-09-26"));
+        assert_eq!(shown("2024-04").as_deref(), Some("2024-04"));
+        assert_eq!(shown(" 2020 ").as_deref(), Some("2020"));
+        assert_eq!(shown("2020-00-00").as_deref(), Some("2020"));
+        assert_eq!(shown("2023-02-30").as_deref(), Some("2023-02"), "a day the month doesn't have");
+        assert_eq!(shown("0000"), None);
+        assert_eq!(shown("soon"), None);
+        let best = |tags: &[&str]| PartialDate::best(tags.iter().copied()).map(|d| d.to_string());
+        assert_eq!(best(&["2024", "2024-10-25", "2024-10"]).as_deref(), Some("2024-10-25"));
+        assert_eq!(best(&["2020", "2021"]).as_deref(), Some("2020"));
+        let d = |s: &str| PartialDate::parse(s).unwrap();
+        assert!(d("2020") < d("2020-01") && d("2020-01") < d("2020-01-01") && d("2020-12-31") < d("2021"));
+        assert_eq!(d("2023-11-14").start(), parse_date("2023-11-14").unwrap());
+        assert_eq!(d("2024").start(), parse_date("2024-01-01").unwrap());
     }
 
     #[test]

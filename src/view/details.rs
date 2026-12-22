@@ -56,7 +56,13 @@ fn body(s: &App, i: usize, open: &DetailsDialog, p: &Palette) -> El {
         (None, None) => None,
     };
     release = release.children(numbering.map(|n| fact("Track", plain(n, p), p)));
+    release = release.child(fact("Type", plain(t.release_types.names().join(", "), p).key("details-type"), p));
     release = release.children(t.year.map(|y| fact("Year", plain(y.to_string(), p), p)));
+    release = release.children(t.release_date.map(|d| fact("Released", plain(d.to_string(), p).key("details-released"), p)));
+    let first = t.original_release_date.filter(|&d| Some(d) != t.release_date);
+    release = release.children(first.map(|d| fact("First released", plain(d.to_string(), p).key("details-first-released"), p)));
+    release = release.children(t.release_country.clone().map(|c| fact("Country", plain(c, p).key("details-country"), p)));
+    release = release.children(t.release_status.clone().map(|x| fact("Status", plain(x, p).key("details-status"), p)));
     release = release.children(t.label.as_deref().map(|l| fact("Label", label_link(l, p.tx).key("details-label"), p)));
     if !t.genres.is_empty() {
         release = release.child(fact("Genre", plain(t.genres.join(", "), p), p));

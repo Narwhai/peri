@@ -5,11 +5,16 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 
 use lofty::config::ParseOptions;
 use lofty::file::{AudioFile, TaggedFile, TaggedFileExt};
+use lofty::id3::v2::Id3v2Tag;
+use lofty::mp4::{AtomData, AtomIdent, Ilst};
+use lofty::ogg::tag::VorbisComments;
 use lofty::picture::PictureType;
 use lofty::probe::Probe;
-use lofty::tag::{Accessor, ItemKey, Tag};
+use lofty::tag::{Accessor, ItemKey, Tag, TagType};
 
+use crate::album::capitalized;
 use crate::credits::{self, Credit, Role};
+use crate::query::property::PartialDate;
 
 /// Extensions rodio (through symphonia) can decode.
 pub const AUDIO_EXTENSIONS: &[&str] = &["mp3", "flac", "ogg", "oga", "wav", "m4a", "mp4", "aac", "aif", "aiff", "caf"];
@@ -54,8 +59,16 @@ pub struct Track {
     pub genres: Vec<String>,
     /// From the recording date, else the year, release date or original release date.
     pub year: Option<u32>,
-    /// The album's release type, as this song's tags give it.
-    pub release_type: crate::album::ReleaseType,
+    /// The album's release types, as this song's tags give them.
+    pub release_types: crate::album::ReleaseTypes,
+    /// The country's name, or "Worldwide" or "Europe".
+    pub release_country: Option<String>,
+    /// When this edition came out, as precisely as the tags say.
+    pub release_date: Option<PartialDate>,
+    /// When the release first came out.
+    pub original_release_date: Option<PartialDate>,
+    /// "Official", "Bootleg", "Promotion"…
+    pub release_status: Option<String>,
     /// Composers, lyricists, producers and the other people the tags credit.
     pub credits: Vec<Credit>,
     pub label: Option<String>,
@@ -208,6 +221,7 @@ fn read_track(path: PathBuf) -> Track {
         tag.and_then(f).map(|v| v.trim().to_string()).filter(|v| !v.is_empty())
     };
     let item = |key: ItemKey| tag.and_then(|t| t.get_string(key)).map(str::trim).filter(|v| !v.is_empty()).map(String::from);
+    let strings = |key: ItemKey| tag.into_iter().flat_map(move |t| t.get_strings(key));
     let many = |keys: &[ItemKey], separators: &[char]| -> Vec<String> {
         let values = tag.into_iter().flat_map(|t| keys.iter().flat_map(move |&k| t.get_strings(k)));
         split_values(values, separators)
@@ -238,7 +252,12 @@ fn read_track(path: PathBuf) -> Track {
         album: text(|t| t.album()),
         genres: many(&[ItemKey::Genre], &[';', ',', '\0']),
         year: tag.and_then(year),
-        release_type: crate::album::ReleaseType::parse(item(ItemKey::MusicBrainzReleaseType).as_deref(), item(ItemKey::FlagCompilation).as_deref()),
+        release_types: crate::album::ReleaseTypes::parse(strings(ItemKey::MusicBrainzReleaseType), item(ItemKey::FlagCompilation).as_deref()),
+        release_country: item(ItemKey::ReleaseCountry).map(|c| crate::countries::name(&c)),
+        release_date: [ItemKey::RecordingDate, ItemKey::ReleaseDate, ItemKey::Year].into_iter().find_map(|k| PartialDate::best(strings(k))),
+        // `ORIGINALYEAR` reads as the same key as `ORIGINALDATE`, so the more precise one is taken.
+        original_release_date: PartialDate::best(strings(ItemKey::OriginalReleaseDate)),
+        release_status: tag.and_then(release_status),
         credits,
         label: item(ItemKey::Label).or_else(|| item(ItemKey::Publisher)),
         disc: tag.and_then(|t| t.disk()),
@@ -251,6 +270,29 @@ fn read_track(path: PathBuf) -> Track {
         last_played: None,
         album_properties: Default::default(),
         ..Track::default()
+    }
+}
+
+/// The release status Picard writes. Lofty has no key for it, so this reads the format's own tag.
+fn release_status(tag: &Tag) -> Option<String> {
+    const NAME: &str = "MusicBrainz Album Status";
+    let first = |values: &[Option<&str>]| values.iter().flatten().map(|v| v.trim()).find(|v| !v.is_empty()).map(|v| capitalized(&v.to_lowercase()));
+    match tag.tag_type() {
+        TagType::VorbisComments => {
+            let v = VorbisComments::from(tag.clone());
+            first(&[v.get("RELEASESTATUS"), v.get("MUSICBRAINZ_ALBUMSTATUS")])
+        }
+        TagType::Id3v2 => first(&[Id3v2Tag::from(tag.clone()).get_user_text(NAME)]),
+        TagType::Mp4Ilst => {
+            let ilst = Ilst::from(tag.clone());
+            let atom = ilst.get(&AtomIdent::Freeform { mean: "com.apple.iTunes".into(), name: NAME.into() })?;
+            let text = atom.data().find_map(|d| match d {
+                AtomData::UTF8(s) | AtomData::UTF16(s) => Some(s.as_str()),
+                _ => None,
+            });
+            first(&[text])
+        }
+        _ => None,
     }
 }
 
@@ -326,6 +368,28 @@ mod tests {
         assert_eq!(genres, ["Rock", "Indie Rock", "Dream Pop"]);
         let artists = split_values(["Armand Hammer & The Alchemist", "Big Thief;Laraaji"].into_iter(), &[';']);
         assert_eq!(artists, ["Armand Hammer & The Alchemist", "Big Thief", "Laraaji"], "only `;` separates artists");
+    }
+
+    #[test]
+    fn release_status_reads_from_each_format() {
+        let mut vorbis = VorbisComments::default();
+        vorbis.push("RELEASESTATUS".into(), "pseudo-release".into());
+        assert_eq!(release_status(&Tag::from(vorbis)).as_deref(), Some("Pseudo-release"));
+        let mut vorbis = VorbisComments::default();
+        vorbis.push("RELEASESTATUS".into(), "".into());
+        vorbis.push("MUSICBRAINZ_ALBUMSTATUS".into(), "Official".into());
+        assert_eq!(release_status(&Tag::from(vorbis)).as_deref(), Some("Official"), "an empty tag is passed over");
+
+        let mut id3 = Id3v2Tag::default();
+        id3.insert_user_text("MusicBrainz Album Status".into(), "bootleg".into());
+        assert_eq!(release_status(&Tag::from(id3)).as_deref(), Some("Bootleg"));
+
+        let mut ilst = Ilst::default();
+        let ident = AtomIdent::Freeform { mean: "com.apple.iTunes".into(), name: "MusicBrainz Album Status".into() };
+        ilst.insert(lofty::mp4::Atom::new(ident, AtomData::UTF8("official".into())));
+        assert_eq!(release_status(&Tag::from(ilst)).as_deref(), Some("Official"));
+
+        assert_eq!(release_status(&Tag::from(VorbisComments::default())), None);
     }
 
     #[test]

@@ -96,7 +96,8 @@ impl Views {
         &mut self.list[self.active]
     }
 
-    /// Repairs what a hand-edited file could break: no views, or an active index past the end.
+    /// Repairs what a hand-edited file could break (no views, or an active index past the end)
+    /// and brings filters from earlier versions up to date.
     fn normalized(mut self) -> Views {
         if self.list.is_empty() {
             self.list.push(View::new("All songs"));
@@ -105,6 +106,7 @@ impl Views {
         self.card_size = super::view::clamp_card_size(self.card_size);
         for view in &mut self.list {
             view.card_size = view.card_size.map(super::view::clamp_card_size);
+            view.filter.repair_operators();
         }
         self
     }

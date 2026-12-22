@@ -21,6 +21,8 @@ only version source; a release tag is that version exactly (`0.1.0`, no `v`).
 - **Manage properties**, in Settings or on an album page, shows which albums and views use each
   value. Rename properties and change their types. Add, rename, merge or delete Text and List values across the library. Exact filters
   follow renames and merges. Replace or clear numbers, dates and times in bulk.
+- **Release country**, **Release date**, **Original release date** and **Release status**: use them
+  as columns or to filter, sort and group, and see them in song details.
 - The queue panel's header has a Clear button: it empties the queue down to the playing song,
   which keeps playing.
 
@@ -31,9 +33,17 @@ only version source; a release tag is that version exactly (`0.1.0`, no `v`).
 - Play on an album (a card's play button, Play album, the album page's Play and its tracks)
   queues only that album instead of continuing into the next albums of the view.
   Double-clicking a song on an album list card still continues through the view.
+- **Release type** lists every type a release is tagged with, such as Album and Remix or Live. A
+  compilation tagged as an album too now has both types, so it also matches *has Album*. Saved
+  filters are converted: *is* becomes *has* and *is not* becomes *does not have*.
 - No header tab is selected while the search results show. An album, artist or label opened
   from the results selects Library (and is saved as the open tab), even when the search was
   typed on Home or Graph.
+
+### Fixed
+
+- Releases with one tag per release type are recognised as compilations; only the first was read.
+- Song details shows lyrics stored only in the unsynced lyrics tag.
 
 ## [0.1.0] - 2026-12-11
 

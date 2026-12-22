@@ -78,7 +78,11 @@ pub fn read(path: &Path) -> Result<Details, String> {
             }
         }
         if lyrics.is_none() {
-            lyrics = tag.get_string(ItemKey::Lyrics).map(str::trim).filter(|l| !l.is_empty()).map(String::from);
+            // Some taggers write only the unsynced key.
+            lyrics = [ItemKey::Lyrics, ItemKey::UnsyncLyrics]
+                .into_iter()
+                .find_map(|key| tag.get_strings(key).map(str::trim).find(|l| !l.is_empty()))
+                .map(String::from);
         }
     }
     Ok(Details {
@@ -277,6 +281,23 @@ mod tests {
     fn unreadable_files_say_why() {
         let e = read(Path::new("/nonexistent/song.flac")).expect_err("no such file");
         assert!(e.starts_with("Couldn't read /nonexistent/song.flac"), "{e}");
+    }
+
+    #[test]
+    fn lyrics_tagged_only_as_unsynced_are_read() {
+        use lofty::config::WriteOptions;
+        use lofty::tag::{Tag, TagExt, TagType};
+        let path = std::env::temp_dir().join(format!("peri-lyrics-{}.wav", std::process::id()));
+        // A tenth of a second of 8-bit mono silence.
+        let mut wav = b"RIFF\x44\x03\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0\x40\x1f\0\0\x40\x1f\0\0\x01\0\x08\0data\x20\x03\0\0".to_vec();
+        wav.resize(wav.len() + 800, 128);
+        std::fs::write(&path, wav).unwrap();
+        let mut tag = Tag::new(TagType::Id3v2);
+        tag.insert_text(ItemKey::UnsyncLyrics, "Look at these\ncoordinates".into());
+        tag.save_to_path(&path, WriteOptions::default()).unwrap();
+        let lyrics = read(&path).map(|d| d.lyrics);
+        std::fs::remove_file(&path).unwrap();
+        assert_eq!(lyrics, Ok(Some("Look at these\ncoordinates".into())));
     }
 
     /// `PERI_MUSIC_FILE=song.flac cargo test real_details -- --ignored --nocapture`

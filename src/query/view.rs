@@ -7,7 +7,7 @@ use std::collections::hash_map::Entry;
 use serde::{Deserialize, Serialize};
 
 use super::filter::Group;
-use super::property::{Mode, Property, Record, Value};
+use super::property::{Mode, PartialDate, Property, Record, Value};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -252,6 +252,7 @@ enum GroupKey {
     None,
     Text(String),
     Number(u64),
+    Date(PartialDate),
 }
 
 impl GroupKey {
@@ -261,6 +262,7 @@ impl GroupKey {
             Value::Text(s) => GroupKey::Text(s.to_lowercase()),
             Value::List(items) => GroupKey::Text(items.join("\u{1f}").to_lowercase()),
             Value::Number(n) => GroupKey::Number(n.to_bits()),
+            Value::Date(d) => GroupKey::Date(*d),
         }
     }
 }

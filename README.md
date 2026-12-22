@@ -206,7 +206,14 @@ A view is a saved query over the library: a filter, sorts and an optional groupi
 
   A condition with no value yet, or one that can't be read (a word where a year goes, shown in red), filters nothing out.
 
-Properties: title, artist, featured artist, album artist, album, genre, year, the credit roles (composer, lyricist, writer, producer, arranger, conductor, performer, engineer, mixer, remixer, DJ mixer), label, track and disc number, duration, format, folder, date added, plays and last played. Year comes from the recording date tag, else year, release date or original release date. Date added is the file's creation time.
+Properties: title, artist, featured artist, album artist, album, genre, year, release type, release country, release date, original release date, release status, the credit roles (composer, lyricist, writer, producer, arranger, conductor, performer, engineer, mixer, remixer, DJ mixer), label, track and disc number, duration, format, folder, date added, plays and last played. Year comes from the recording date tag, else year, release date or original release date.
+
+- **Release type** lists every type tagged, such as *Album, Remix*. A compilation is listed under Compilations on artist and label pages whatever else it is; other releases go under Albums, EPs or Singles.
+- **Release date** is this edition's date, and **original release date** is when it first came out. A tag with only a year or month shows just that, and filters treat it as the first day of it.
+- **Release country** shows the country's name, *Worldwide* or *Europe*.
+- **Release status** is official, promotion, bootleg, pseudo-release, withdrawn or cancelled, as MusicBrainz Picard tags it.
+
+Date added is the file's creation time.
 
 ## Columns and song details
 
@@ -230,7 +237,7 @@ Each view lists either **Songs** or **Albums**; switch with the toggle in the to
 - **Songs without an album tag:** they gather per artist under "Unknown album".
 - **Layouts:** album views have **Grid** (covers) or **List** (a card per album with its track table).
 - **Card size:** the slider next to Grid/List sizes the grid's cards (120–320 pt covers), and the columns refit. Each view keeps its own size once dragged; **Set as default** makes it the size views without their own use, and double-clicking the slider puts the view back on the default.
-- **Filter, sort and group:** these work on album properties: title, album artist, artists, genres, year, composers, label, track count, total duration, formats, folder and date added. For example, sort by album artist to keep each artist's albums together.
+- **Filter, sort and group:** these work on album properties: title, album artist, artists, genres, year, release type, country, dates and status, composers, label, track count, total duration, formats, folder and date added. For example, sort by album artist to keep each artist's albums together.
 - **Search:** finds albums by title or artist, or albums that contain a matching song.
 - **Album page:** click a grid card, or a list card's cover or title, to open it. It has the cover, details, Play and Shuffle, the tracks grouped by disc, and "More by" the same artist. Esc or Back returns to the list. Clicking the cover in the now-playing bar opens the playing album.
 - **Playback:** a card's play button, a list card's Play album, the album page's Play, or double-clicking a track on the album page queues just that album. Double-clicking a track on a list card plays its album from there and then continues through the next albums in the view's order, as double-clicking a song in a song view queues the rest of the view.

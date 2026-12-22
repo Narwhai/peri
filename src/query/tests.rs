@@ -228,3 +228,49 @@ fn custom_column_widths_round_trip_alongside_legacy_width_maps() {
     store.save(&views).unwrap();
     assert_eq!(store.load(), views);
 }
+
+#[test]
+fn release_type_filters_saved_as_text_keep_their_meaning_as_list_filters() {
+    let old = r#"{"version": 1, "active": 0, "list": [{"name": "Albums", "filter": {"conjunction": "and", "children": [
+        {"condition": {"property": "release_type", "op": "is_not", "value": "Single"}},
+        {"group": {"conjunction": "or", "children": [
+            {"condition": {"property": "release_type", "op": "is", "value": "EP"}},
+            {"condition": {"property": "title", "op": "is", "value": "Alpha"}}]}}]}}]}"#;
+    let dir = std::env::temp_dir().join(format!("peri-release-filters-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let mut store = Store::at(dir.join("prefs.json"));
+    store.save(&serde_json::from_str::<Views>(old).unwrap()).unwrap();
+    let views = store.load();
+    std::fs::remove_dir_all(&dir).unwrap();
+
+    let filter = &views.active().filter;
+    let nested = Node::Group(Group { conjunction: Conjunction::Or, children: vec![cond(Property::ReleaseType, Operator::Has, "EP"), cond(Property::Title, Operator::Is, "Alpha")] });
+    assert_eq!(filter.children, [cond(Property::ReleaseType, Operator::HasNot, "Single"), nested], "only release types change");
+
+    let typed = |title: &str, types: &[&str]| Track { release_types: crate::album::ReleaseTypes::parse(types.iter().copied(), None), ..song(title, &["Ann"], &[], None, 1.0) };
+    let lib = [typed("Alpha", &["album"]), typed("Bravo", &["single", "live"]), typed("Charlie", &["ep", "remix"]), typed("Delta", &["album"])];
+    assert_eq!(titles(&lib, &evaluate(views.active(), &lib, "").order), ["Alpha", "Charlie"]);
+}
+
+#[test]
+fn tag_dates_filter_by_their_first_day_and_group_as_written() {
+    use super::property::PartialDate;
+    let dated = |title: &str, date: &str| Track { release_date: PartialDate::parse(date), ..song(title, &["Ann"], &[], None, 1.0) };
+    let lib = [dated("Alpha", "2020"), dated("Bravo", "2020-03-27"), dated("Charlie", "2021-01"), dated("Delta", "unknown")];
+    let mut view = View::new("v");
+    let mut shown = |op, value: &str| {
+        view.filter.children = vec![cond(Property::ReleaseDate, op, value)];
+        titles(&lib, &evaluate(&view, &lib, "").order)
+    };
+    assert_eq!(shown(Operator::Lt, "2020-03-27"), ["Alpha"]);
+    assert_eq!(shown(Operator::Ge, "2020-03-27"), ["Bravo", "Charlie"]);
+    assert_eq!(shown(Operator::IsNot, "2020-03-27"), ["Alpha", "Charlie", "Delta"]);
+    assert_eq!(shown(Operator::IsEmpty, ""), ["Delta"]);
+
+    view.filter = Group::default();
+    view.sorts = vec![Sort { property: Property::ReleaseDate, direction: Direction::Desc }];
+    assert_eq!(titles(&lib, &evaluate(&view, &lib, "").order), ["Charlie", "Bravo", "Alpha", "Delta"]);
+    view.group_by = Some(GroupBy { property: Property::ReleaseDate, direction: Direction::Asc });
+    let groups: Vec<String> = evaluate(&view, &lib, "").sections.iter().map(|s| s.title.clone()).collect();
+    assert_eq!(groups, ["2020", "2020-03-27", "2021-01", "No release date"]);
+}

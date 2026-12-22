@@ -147,7 +147,7 @@ pub(super) fn release_strips(s: &App, key: &str, albums: &[usize], artists: bool
     ReleaseType::ALL
         .into_iter()
         .filter_map(|kind| {
-            let of_kind: Vec<usize> = albums.iter().copied().filter(|&a| s.albums()[a].release_type == kind).collect();
+            let of_kind: Vec<usize> = albums.iter().copied().filter(|&a| s.albums()[a].release_types.kind() == kind).collect();
             let section = format!("{key}-{}", kind.plural().to_lowercase());
             (!of_kind.is_empty()).then(|| album_strip(s, &section, kind.plural(), &of_kind, artists, pills, p))
         })
@@ -161,7 +161,7 @@ pub(super) fn head(s: &App, info: &ArtistPage, others: &[(Relation, ArtistPage)]
     let mut art = art.unwrap_or_else(|| picture(s, info, p).0);
     let mut counts = Vec::new();
     for kind in ReleaseType::ALL {
-        let n = info.albums.iter().filter(|&&a| s.albums()[a].release_type == kind).count();
+        let n = info.albums.iter().filter(|&&a| s.albums()[a].release_types.kind() == kind).count();
         if n > 0 {
             counts.push(kind.count(n));
         }

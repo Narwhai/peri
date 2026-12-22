@@ -32,7 +32,7 @@ pub(super) fn label_page(s: &App, name: &str, p: &Palette) -> El {
     let art = cover("label-cover".into(), first.and_then(|a| cover_image(s, &s.albums()[a])), Some(160.0), p);
     let mut counts = Vec::new();
     for kind in ReleaseType::ALL {
-        let n = info.albums.iter().filter(|&&a| s.albums()[a].release_type == kind).count();
+        let n = info.albums.iter().filter(|&&a| s.albums()[a].release_types.kind() == kind).count();
         if n > 0 {
             counts.push(kind.count(n));
         }
@@ -70,7 +70,7 @@ pub(super) fn label_page(s: &App, name: &str, p: &Palette) -> El {
         body = body.child(text(format!("Nothing in the library was released on {}.", info.name)).key("label-empty").font(BODY).color(p.tx3));
     }
     for kind in ReleaseType::ALL {
-        let of_kind: Vec<usize> = info.albums.iter().copied().filter(|&a| s.albums()[a].release_type == kind).collect();
+        let of_kind: Vec<usize> = info.albums.iter().copied().filter(|&a| s.albums()[a].release_types.kind() == kind).collect();
         if !of_kind.is_empty() {
             body = body.child(album_wall(s, &format!("label-{}", kind.plural().to_lowercase()), kind.plural(), &of_kind, true, p));
         }

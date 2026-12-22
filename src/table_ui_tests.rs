@@ -226,6 +226,29 @@ fn a_name_in_the_dialog_opens_the_artist_and_closes_the_dialog() {
     assert_eq!(rt.state.page, Page::Artist("Brian Eno".into()));
 }
 
+#[test]
+fn the_details_dialog_shows_where_when_and_how_a_song_was_released() {
+    use crate::query::property::PartialDate;
+    let mut rt = runtime();
+    rt.update(|s, tx| {
+        s.edit_track(0, |t| {
+            t.release_types = crate::album::ReleaseTypes::parse(["album", "remix"].into_iter(), None);
+            t.release_country = Some("Japan".into());
+            t.release_date = PartialDate::parse("2025-09-26");
+            t.original_release_date = PartialDate::parse("1984");
+            t.release_status = Some("Bootleg".into());
+        });
+        s.show_details(0, tx);
+    });
+    settle(&mut rt);
+    let shown = |key: &str| rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key)).and_then(|e| e.text);
+    assert_eq!(shown("details-type").as_deref(), Some("Album, Remix"));
+    assert_eq!(shown("details-released").as_deref(), Some("2025-09-26"));
+    assert_eq!(shown("details-first-released").as_deref(), Some("1984"));
+    assert_eq!(shown("details-country").as_deref(), Some("Japan"));
+    assert_eq!(shown("details-status").as_deref(), Some("Bootleg"));
+}
+
 /// The dialog on a real file: its audio properties, IDs and every raw tag.
 /// `PERI_MUSIC_FILE=song.flac cargo test real_details_dialog -- --ignored`
 #[test]

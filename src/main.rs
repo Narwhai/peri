@@ -9,6 +9,7 @@ mod app;
 mod artist;
 mod audio;
 mod query;
+mod countries;
 mod covers;
 mod pages;
 mod collab;

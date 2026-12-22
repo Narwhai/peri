@@ -35,7 +35,7 @@ pub(super) fn collab_page(s: &App, names: &[String], p: &Palette) -> El {
     let art = cover("collab-cover".into(), first.and_then(|a| cover_image(s, &s.albums()[a])), Some(160.0), p);
     let mut counts = Vec::new();
     for kind in ReleaseType::ALL {
-        let n = info.albums.iter().filter(|&&a| s.albums()[a].release_type == kind).count();
+        let n = info.albums.iter().filter(|&&a| s.albums()[a].release_types.kind() == kind).count();
         if n > 0 {
             counts.push(kind.count(n));
         }
