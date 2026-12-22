@@ -11,7 +11,7 @@ use crate::icons;
 use crate::library::Track;
 use crate::palette::Palette;
 use std::collections::HashSet;
-use crate::query::property::Property;
+use crate::query::property::{Kind, Property};
 use crate::query::view::Widths;
 
 pub(super) const CARD_GAP: f32 = 18.0;
@@ -365,37 +365,38 @@ pub(super) fn album_page(s: &App, a: usize, p: &Palette) -> El {
         .on_press_tx(|s: &mut App, tx| s.go_back(tx))
         .child(icon(&icons::BACK, 16.0).color(p.tx2))
         .child(text(back_label(s)).font(TITLE).color(p.tx2));
-    let mut facts = col().key("facts").gap(4.0).grow(1.0).shrink();
-    let featured: Vec<(String, Vec<String>)> = album.featured.iter().map(|f| (f.clone(), Vec::new())).collect();
-    let mut has_facts = !featured.is_empty();
-    if !featured.is_empty() {
-        facts = facts.child(fact("Featuring", name_list(&featured, p.tx2).key("fact-featuring"), p));
-    }
-    for role in Role::ALL {
-        let people = credits::people(&album.credits, role);
-        if !people.is_empty() {
-            has_facts = true;
-            facts = facts.child(fact(role.label(), name_list(&people, p.tx2).key(format!("fact-{}", role.label().to_lowercase())), p));
-        }
-    }
-    for field in album.properties.fields() {
-        let values = album.properties.get(field);
-        if !values.is_empty() {
-            has_facts = true;
-            facts = facts.child(fact(s.properties.label(Property::Custom(field)), text(values.join("  ·  ")).key(format!("fact-property-{}", field.id)), p));
-        }
-    }
-    let buttons = col()
+    let properties = album_properties(s, a, p);
+    let credits = album_credits(album, p);
+    let mut buttons = col()
         .key("page-buttons")
         .gap(8.0)
         .self_start()
         .items_stretch()
         .child(play_toggle(s, a, p))
-        .child(small_tinted_button("page-shuffle", &icons::SHUFFLE, "Shuffle", p).justify_center().on_press_tx(move |s: &mut App, tx| s.shuffle_album(a, tx)))
-        .children((!album.unknown).then(|| small_tinted_button("page-properties", &icons::TAG, "Properties", p).justify_center().on_press(move |s: &mut App| s.open_properties(a))));
-    // The buttons, then a rule as tall as the credits beside it, then the credits.
+        .child(small_tinted_button("page-shuffle", &icons::SHUFFLE, "Shuffle", p).justify_center().on_press_tx(move |s: &mut App, tx| s.shuffle_album(a, tx)));
+    if !album.unknown && properties.is_none() {
+        buttons = buttons.child(
+            small_tinted_button("page-properties", &icons::PLUS, "Add property", p)
+                .justify_center()
+                .focusable(true)
+                .on_press(move |s: &mut App| {
+                    s.open_properties(a);
+                    s.edit_property(crate::app::property_editor::Edit::Add);
+                }),
+        );
+    }
     let mut actions = row().key("page-actions").gap(20.0).items_stretch().child(buttons);
-    if has_facts {
+    if properties.is_some() || credits.is_some() {
+        let separate = properties.is_some() && credits.is_some();
+        let facts = col()
+            .key("facts")
+            .gap(13.0)
+            .grow(1.0)
+            .shrink()
+            .min_w(0.0)
+            .children(properties)
+            .children(separate.then(|| el().key("page-section-divider").w_full().h(1.0).fill(p.ui.alpha(0.9))))
+            .children(credits);
         actions = actions.child(el().key("page-divider").w(1.0).fill(p.ui.alpha(0.9))).child(facts);
     }
     let head = col()
@@ -469,8 +470,81 @@ fn release_line(year: Option<u32>, label: &str, p: &Palette) -> El {
         .on_link(|s: &mut App, name, tx| s.show_label(name, tx))
 }
 
-fn fact(label: &str, value: El, p: &Palette) -> El {
-    row().gap(10.0).items_start().child(text(label.to_string()).font(SMALL).color(p.tx3).w(64.0).wrap()).child(value.font(SMALL).color(p.tx2).wrap().grow(1.0).shrink())
+/// Only populated values belong in the album summary. The editor keeps empty rows, too.
+fn album_properties(s: &App, a: usize, p: &Palette) -> Option<El> {
+    let album = &s.albums()[a];
+    let mut fields = album.properties.fields().filter(|&f| !album.properties.get(f).is_empty()).peekable();
+    fields.peek()?;
+    let edit = row()
+        .key("page-properties")
+        .self_start()
+        .center_y()
+        .gap(8.0)
+        .h(20.0)
+        .pr(5.0)
+        .radius(4.0)
+        .hover(p.ui.alpha(0.45))
+        .cursor(Cursor::Pointer)
+        .role("button")
+        .focusable(true)
+        .label("Edit album properties")
+        .on_press(move |s: &mut App| s.open_properties(a))
+        .child(text("Properties").key("page-properties-title").font(GROUP).color(p.tx))
+        .child(icon(&icons::EDIT, 13.0).color(p.accent));
+    let rows = fields.map(|field| {
+        let label = s.properties.label(Property::Custom(field));
+        let values = album.properties.get(field);
+        let key = format!("fact-property-{}", field.id);
+        let value = if field.kind == Kind::List {
+            let chips = values.iter().enumerate().map(|(i, v)| {
+                row()
+                    .px(7.0)
+                    .py(2.0)
+                    .radius(4.0)
+                    .fill(p.ui.alpha(0.7))
+                    .shrink()
+                    .min_w(0.0)
+                    .child(text(v.clone()).key(format!("{key}-{i}")).font(SMALL).color(p.tx).wrap().shrink())
+            });
+            row().gap(4.0).flex_wrap().children(chips).key(key)
+        } else {
+            text(values[0].clone()).key(key).font(SMALL).color(p.tx).wrap().py(2.0)
+        };
+        // Align the label to the first line even when chips wrap onto multiple lines.
+        fact(label, value, 2.0, p)
+    });
+    Some(col().key("page-property-section").gap(6.0).child(edit).children(rows))
+}
+
+fn album_credits(album: &Album, p: &Palette) -> Option<El> {
+    let credit = |label: &str, people: &[(String, Vec<String>)]| {
+        let value = name_list(people, p.tx2).key(format!("fact-{}", label.to_lowercase())).font(SMALL).color(p.tx2).wrap();
+        fact(label, value, 0.0, p)
+    };
+    let mut rows = Vec::new();
+    if !album.featured.is_empty() {
+        let featured: Vec<_> = album.featured.iter().map(|f| (f.clone(), Vec::new())).collect();
+        rows.push(credit("Featuring", &featured));
+    }
+    for role in Role::ALL {
+        let people = credits::people(&album.credits, role);
+        if !people.is_empty() {
+            rows.push(credit(role.label(), &people));
+        }
+    }
+    (!rows.is_empty()).then(|| {
+        col().gap(7.0)
+            .child(text("Credits").key("page-credits-title").font(GROUP).color(p.tx))
+            .child(col().gap(4.0).children(rows))
+    })
+}
+
+fn fact(label: &str, value: El, inset: f32, p: &Palette) -> El {
+    row()
+        .gap(10.0)
+        .items_start()
+        .child(text(label.to_owned()).font(SMALL).color(p.tx3).w(64.0).pt(inset).wrap())
+        .child(value.grow(1.0).shrink().min_w(0.0))
 }
 
 /// "More by {artist}": the artist's other albums, newest first, as a scrolling row of covers.

@@ -314,6 +314,11 @@ fn scene_collab(s: &mut App) {
 fn scene_properties(s: &mut App) {
     use query::property::Kind;
     scene_album_page(s);
+    let track = s.albums()[s.open_album().unwrap()].tracks[0];
+    s.edit_track(track, |t| {
+        t.credits.push(credits::Credit::parse(credits::Role::Composer, "Laraaji"));
+        t.credits.push(credits::Credit::parse(credits::Role::Producer, "Brian Eno"));
+    });
     s.open_properties(s.open_album().unwrap());
     let tags = s.named_property("Tags").unwrap();
     s.add_property(tags);
@@ -459,6 +464,10 @@ fn main() {
             ("album-list", scene_album_list),
             ("album", scene_album_page),
             ("properties", scene_properties),
+            ("album-properties", |s| {
+                scene_properties(s);
+                s.property_editor = None;
+            }),
             ("property-columns", scene_property_columns),
             ("artist", scene_artist),
             ("credits", scene_credits),

@@ -96,7 +96,9 @@ On Linux, building needs `libxkbcommon`, `wayland` and `alsa-lib` (PipeWire work
 
 ## Album properties
 
-Open **Properties** on an album page, or right-click a card and choose **Album properties…**.
+On an album page, click **+ Add property** to add the first row. Populated properties appear
+above the credits. Click **Properties** or its pencil to edit them. You can also right-click an
+album card and choose **Album properties…**.
 The table shows only the rows added to this album, in the order you added them. **Add property**
 appends a row with the cursor in **Property**. Type to filter the dropdown. Choose an existing
 name with a click or ↑/↓ and Enter to go straight to **Value**.

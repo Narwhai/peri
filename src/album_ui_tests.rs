@@ -325,6 +325,37 @@ fn an_album_pages_buttons_stack_under_its_genres_with_the_credits_past_a_divider
 }
 
 #[test]
+fn album_properties_are_editable_above_the_credits_and_list_items_wrap_individually() {
+    let mut rt = album_page_runtime("Get Up");
+    assert!(rt.find("page-properties-title").is_none());
+    assert!(rt.find("page-section-divider").is_none());
+    click(&mut rt, "page-properties");
+    assert!(rt.find("add-row").is_some());
+    rt.update(|s, _| {
+        s.add_property(s.named_property("Mood").unwrap());
+        for value in ["Calm", "Reflective", "Soothing", "Warm"] {
+            s.change_property(value, false);
+        }
+        s.change_property(&"Z".repeat(120), false);
+        s.property_editor = None;
+    });
+    settle(&mut rt);
+    let title = rect(&rt, "page-properties-title");
+    let first = rect(&rt, "fact-property-2-0");
+    let last = rect(&rt, "fact-property-2-4");
+    let divider = rect(&rt, "page-section-divider");
+    let credits = rect(&rt, "page-credits-title");
+    assert!((title[0] - credits[0]).abs() < 0.5, "the section titles align");
+    assert!(first[1] > title[1] && last[1] > first[1], "long lists wrap");
+    assert!(last[0] + last[2] <= divider[0] + divider[2], "chips fit the column: {last:?} {divider:?}");
+    assert!(last[1] + last[3] < divider[1] && divider[1] < credits[1]);
+    assert!(credits[1] < rect(&rt, "fact-composer")[1]);
+    click(&mut rt, "page-properties");
+    assert!(rt.find("property-row-2").is_some());
+    assert!(rt.find("add-row").is_none());
+}
+
+#[test]
 fn an_album_page_without_credits_shows_its_buttons_without_a_divider() {
     let rt = album_page_runtime("Spaces");
     assert!(rt.find("page-play").is_some());

@@ -540,7 +540,7 @@ fn album_properties_can_be_defined_edited_and_queried() {
         settle(rt);
     };
     assert!(rt.find("property-row-1").is_none());
-    click(&mut rt, "property-new");
+    assert!(rt.find("add-row").is_some());
     click(&mut rt, "property-1");
     assert!(rt.find("property-row-2").is_none());
     enter(&mut rt, "Album of the year 2025");
@@ -566,7 +566,9 @@ fn album_properties_can_be_defined_edited_and_queried() {
     rt.key(KeyEvent { key: Key::Escape, mods: Mods::default() });
     settle(&mut rt);
     assert!(rt.state.property_editor.is_none());
-    for (id, expected) in [(1, "Album of the year 2025"), (3, "Winter"), (2, "Melancholic  ·  Reflective"), (4, "Morning  ·  Travel")] {
+    for (id, expected) in [
+        ("1-0", "Album of the year 2025"), ("3", "Winter"), ("2-0", "Melancholic"), ("2-1", "Reflective"), ("4-0", "Morning"), ("4-1", "Travel"),
+    ] {
         let key = format!("fact-property-{id}");
         assert_eq!(rt.elements().iter().find(|e| e.key.as_ref() == Some(&key)).and_then(|e| e.text.as_deref()), Some(expected));
     }
