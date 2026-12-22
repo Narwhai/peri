@@ -1,7 +1,7 @@
 //! The play queue: the panel that lists it (floating over the page, or docked beside it), the
 //! question an edited queue asks before a new list replaces it, and the Settings choice.
 
-use rune::{Align, Color, Cursor, El, GrowthSpec, ScrollPos, ScrollSpec, col, el, icon, row, text};
+use rune::{Align, Color, Cursor, El, GrowthSpec, ScrollPos, ScrollSpec, Tx, col, el, icon, row, text};
 use rune_kit::{Checkbox, Dialog, Kit};
 
 use super::toolbar::{GRIP_W, is_dragged, reorder_handle, reorder_shift, segmented, small_icon_button};
@@ -35,7 +35,7 @@ pub(super) fn panel(s: &App, p: &Palette) -> El {
     let pin = small_icon_button("queue-pin".into(), &icons::PIN, pin_help, p)
         .role("switch")
         .checked(s.queue_pinned)
-        .on_press_tx(|s: &mut App, tx| {
+        .on_press(|s: &mut App, tx: &mut Tx| {
             let pinned = !s.queue_pinned;
             s.set_queue_pinned(pinned, tx);
         });
@@ -168,7 +168,7 @@ fn queue_row(s: &App, n: usize, p: &Palette) -> El {
         .role("row")
         .label(format!("{} by {}", t.title, t.artist().as_deref().unwrap_or("unknown artist")))
         .cursor(Cursor::Pointer)
-        .on_double_press_tx(move |s: &mut App, tx| s.queue_jump(n, tx))
+        .on_double_press(move |s: &mut App, tx: &mut Tx| s.queue_jump(n, tx))
         .child(el().size(GRIP_W, 24.0).center().child(grip))
         .child(art)
         .child(info);
@@ -202,15 +202,15 @@ pub(super) fn replace_dialog(s: &App, p: &Palette, kit: &Kit, layer: &mut Vec<El
     let note = text("The queue has songs you added or moved. Starting a new list replaces the upcoming songs.").font(BODY).color(p.tx2).wrap();
     let mut buttons = row().key("queue-replace-buttons").w_full().gap(8.0).justify_end();
     buttons = buttons
-        .child(pill_button("queue-cancel", "Cancel", p).on_press_tx(|s: &mut App, tx| s.resolve_pending_play(QueueChoice::Cancel, false, tx)));
+        .child(pill_button("queue-cancel", "Cancel", p).on_press(|s: &mut App, tx: &mut Tx| s.resolve_pending_play(QueueChoice::Cancel, false, tx)));
     if keep {
-        buttons = buttons.child(pill_button("queue-keep-button", "Keep added songs", p).on_press_tx(|s: &mut App, tx| {
+        buttons = buttons.child(pill_button("queue-keep-button", "Keep added songs", p).on_press(|s: &mut App, tx: &mut Tx| {
             let remember = s.queue_dont_ask;
             s.queue_dont_ask = false;
             s.resolve_pending_play(QueueChoice::KeepAdded, remember, tx);
         }));
     }
-    buttons = buttons.child(pill_button("queue-replace-button", "Replace queue", p).on_press_tx(|s: &mut App, tx| {
+    buttons = buttons.child(pill_button("queue-replace-button", "Replace queue", p).on_press(|s: &mut App, tx: &mut Tx| {
         let remember = s.queue_dont_ask;
         s.queue_dont_ask = false;
         s.resolve_pending_play(QueueChoice::Replace, remember, tx);

@@ -135,7 +135,7 @@ fn grid_card(s: &App, a: usize, section: Option<usize>, w: f32, p: &Palette) -> 
         .press_scale(0.92)
         .cursor(Cursor::Pointer)
         .label(format!("Play {}", album.title))
-        .on_press_tx(move |s: &mut App, tx| s.play_album(a, None, tx))
+        .on_press(move |s: &mut App, tx: &mut Tx| s.play_album(a, None, tx))
         .child(icon(if playing && s.playing { &icons::BARS } else { &icons::PLAY }, 18.0).color(p.on_accent));
     let selecting = s.selecting.is_some();
     let selected = s.is_selected(a);
@@ -164,7 +164,7 @@ fn grid_card(s: &App, a: usize, section: Option<usize>, w: f32, p: &Palette) -> 
         .cursor(Cursor::Pointer)
         .role(if selecting { "button" } else { "link" })
         .label(format!("{} by {}{}", album.title, album.artist_name(), if selected { ", selected" } else { "" }))
-        .on_press_tx(move |s: &mut App, tx| s.press_album(a, section, tx))
+        .on_press(move |s: &mut App, tx: &mut Tx| s.press_album(a, section, tx))
         .on_secondary_press(move |s: &mut App, at, _tx| s.song_menu = Some((SongMenuTarget::Album(a), at)))
         .child(art)
         .child(el().h(6.0))
@@ -204,7 +204,7 @@ fn select_box(s: &App, a: usize, section: Option<usize>, p: &Palette) -> Option<
             .cursor(Cursor::Pointer)
             .role("button")
             .label(format!("{} {}", if on { "Deselect" } else { "Select" }, album.title))
-            .on_press_tx(move |s: &mut App, tx| s.select_album(a, section, tx.mods().shift))
+            .on_press(move |s: &mut App, tx: &mut Tx| s.select_album(a, section, tx.mods().shift))
             .child(mark),
     )
 }
@@ -215,19 +215,19 @@ fn select_box(s: &App, a: usize, section: Option<usize>, p: &Palette) -> Option<
 pub(super) fn list_card(s: &App, a: usize, section: Option<usize>, p: &Palette) -> El {
     let album = &s.albums()[a];
     let open = move |s: &mut App, tx: &mut Tx| s.press_album(a, section, tx);
-    let art = cover(format!("cover{a}"), cover_image(s, album), Some(LIST_COVER), p).cursor(Cursor::Pointer).on_press_tx(open);
+    let art = cover(format!("cover{a}"), cover_image(s, album), Some(LIST_COVER), p).cursor(Cursor::Pointer).on_press(open);
     let head = col()
         .gap(4.0)
         .grow(1.0)
         .shrink()
         .child(marked(card_artist(s, album, p), album.artist_name(), &s.search_words, p).key("artist").font(BODY).truncate())
-        .child(marked(text(album.title.clone()), &album.title, &s.search_words, p).key("title").font(ALBUM_TITLE).color(p.tx).truncate().cursor(Cursor::Pointer).on_press_tx(open))
+        .child(marked(text(album.title.clone()), &album.title, &s.search_words, p).key("title").font(ALBUM_TITLE).color(p.tx).truncate().cursor(Cursor::Pointer).on_press(open))
         .child(text(meta(album, true)).font(BODY).color(p.tx3))
         .child(el().h(10.0))
-        .child(row().gap(8.0).child(play_button("play-album", "Play album", p).on_press_tx(move |s: &mut App, tx| s.play_album(a, None, tx))));
+        .child(row().gap(8.0).child(play_button("play-album", "Play album", p).on_press(move |s: &mut App, tx: &mut Tx| s.play_album(a, None, tx))));
     // The box is in the card's top right corner. While selecting, the whole header does the same.
     let top = row().key(format!("album{a}-head")).gap(18.0).items_start().child(art).child(head).children(select_box(s, a, section, p));
-    let top = if s.selecting.is_some() { top.cursor(Cursor::Pointer).on_press_tx(open) } else { top };
+    let top = if s.selecting.is_some() { top.cursor(Cursor::Pointer).on_press(open) } else { top };
     let card = col()
         .key(album_key(a, section))
         .on_secondary_press(move |s: &mut App, at, _tx| s.song_menu = Some((SongMenuTarget::Album(a), at)))
@@ -287,7 +287,7 @@ fn track_line(s: &App, t: &Track, i: usize, n: usize, a: usize, columns: table::
         .key(format!("t{i}"))
         .label(format!("{} by {}", t.title, t.artist().as_deref().unwrap_or(s.albums()[a].artist_name())))
         .on_press(move |s: &mut App| s.selected = Some(i))
-        .on_double_press_tx(move |s: &mut App, tx| if in_view { s.play_album_in_view(a, i, tx) } else { s.play_album(a, Some(i), tx) })
+        .on_double_press(move |s: &mut App, tx: &mut Tx| if in_view { s.play_album_in_view(a, i, tx) } else { s.play_album(a, Some(i), tx) })
         .on_secondary_press(move |s: &mut App, at, _tx| s.song_menu = Some((SongMenuTarget::Track(i), at)))
 }
 
@@ -358,7 +358,7 @@ fn play_toggle(s: &App, a: usize, p: &Palette) -> El {
         .cursor(Cursor::Pointer)
         .role("button")
         .label(label)
-        .on_press_tx(move |s: &mut App, tx| if loaded { s.toggle(tx) } else { s.play_album(a, None, tx) })
+        .on_press(move |s: &mut App, tx: &mut Tx| if loaded { s.toggle(tx) } else { s.play_album(a, None, tx) })
         .child(icon(glyph, 14.0).color(p.on_accent))
         .child(text(label).font(TITLE).color(p.on_accent))
 }
@@ -414,7 +414,7 @@ pub(super) fn album_page(s: &App, a: usize, p: &Palette, kit: &Kit, layer: &mut 
         .cursor(Cursor::Pointer)
         .label("Back")
         .help("Back (Esc)")
-        .on_press_tx(|s: &mut App, tx| s.go_back(tx))
+        .on_press(|s: &mut App, tx: &mut Tx| s.go_back(tx))
         .child(icon(&icons::BACK, 16.0).color(p.tx2))
         .child(text(back_label(s)).font(TITLE).color(p.tx2));
     let properties = (!album.unknown).then(|| properties::section(s, a, p, kit, layer));
@@ -425,7 +425,7 @@ pub(super) fn album_page(s: &App, a: usize, p: &Palette, kit: &Kit, layer: &mut 
         .self_start()
         .items_stretch()
         .child(play_toggle(s, a, p))
-        .child(small_tinted_button("page-shuffle", &icons::SHUFFLE, "Shuffle", p).justify_center().on_press_tx(move |s: &mut App, tx| s.shuffle_album(a, tx)));
+        .child(small_tinted_button("page-shuffle", &icons::SHUFFLE, "Shuffle", p).justify_center().on_press(move |s: &mut App, tx: &mut Tx| s.shuffle_album(a, tx)));
     let mut actions = row().key("page-actions").gap(20.0).items_stretch().child(buttons);
     if properties.is_some() || credits.is_some() {
         let separate = properties.is_some() && credits.is_some();
@@ -601,7 +601,7 @@ pub(super) fn small_card(s: &App, key: &str, o: usize, artists: bool, width: f32
         .cursor(Cursor::Pointer)
         .role("link")
         .label(other.title.clone())
-        .on_press_tx(move |s: &mut App, tx| s.show_album(o, tx))
+        .on_press(move |s: &mut App, tx: &mut Tx| s.show_album(o, tx))
         .on_secondary_press(move |s: &mut App, at, _tx| s.song_menu = Some((SongMenuTarget::Album(o), at)))
         .child(cover(format!("{key}-cover{o}"), cover_image(s, other), Some(width - 12.0), p))
         .child(text(other.title.clone()).font(TITLE).color(p.tx).truncate());

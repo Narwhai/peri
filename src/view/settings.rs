@@ -1,7 +1,7 @@
 //! The settings page: the folders and files the library is made of, saved and scanned at launch,
 //! and the Last.fm account songs are scrobbled to.
 
-use rune::{Cursor, El, ScrollSpec, col, icon, row, text};
+use rune::{Cursor, El, ScrollSpec, Tx, col, icon, row, text};
 use rune_kit::{Kit, TextInput};
 
 use super::albums::{back_label, secondary_button};
@@ -24,7 +24,7 @@ pub(super) fn settings_page(s: &App, p: &Palette, kit: &Kit) -> El {
         .cursor(Cursor::Pointer)
         .label("Back")
         .help("Back (Esc)")
-        .on_press_tx(|s: &mut App, tx| s.go_back(tx))
+        .on_press(|s: &mut App, tx: &mut Tx| s.go_back(tx))
         .child(icon(&icons::BACK, 16.0).color(p.tx2))
         .child(text(back_label(s)).font(TITLE).color(p.tx2));
     let mut roots = col().key("library-roots").w_full().gap(4.0);
@@ -54,7 +54,7 @@ pub(super) fn settings_page(s: &App, p: &Palette, kit: &Kit) -> El {
     let buttons = row()
         .flex_wrap()
         .gap(8.0)
-        .child(secondary_button("library-add", &icons::PLUS, "Add folder…", p).on_press_tx(|s: &mut App, tx| s.add_library_folder(tx)))
+        .child(secondary_button("library-add", &icons::PLUS, "Add folder…", p).on_press(|s: &mut App, tx: &mut Tx| s.add_library_folder(tx)))
         .child(secondary_button("library-rescan", &icons::REPEAT, "Rescan", p).on_press(|s: &mut App| s.rescan_library()))
         .child(secondary_button("library-forget", &icons::TRASH, "Forget library", p).on_press(|s: &mut App| s.forget_library()))
         .child(secondary_button("settings-properties", &icons::SETTINGS, "Manage properties", p).on_press(App::open_property_manager));
@@ -176,7 +176,7 @@ fn lastfm_section(s: &App, p: &Palette, kit: &Kit) -> El {
             row()
                 .gap(8.0)
                 .child(finish)
-                .child(secondary_button("lastfm-reopen", &icons::EXTERNAL, "Open the page again", p).on_press_tx(|s: &mut App, tx| s.lastfm_reopen(tx)))
+                .child(secondary_button("lastfm-reopen", &icons::EXTERNAL, "Open the page again", p).on_press(|s: &mut App, tx: &mut Tx| s.lastfm_reopen(tx)))
                 .child(secondary_button("lastfm-cancel", &rune_kit::glyphs::CLOSE, "Cancel", p).on_press(|s: &mut App| s.lastfm.cancel())),
         );
     } else if lastfm.has_built_in() {
@@ -198,7 +198,7 @@ fn lastfm_section(s: &App, p: &Palette, kit: &Kit) -> El {
         let mut buttons = row()
             .gap(8.0)
             .child(connect)
-            .child(secondary_button("lastfm-create", &icons::EXTERNAL, "Get an API account…", p).on_press_tx(|s: &mut App, tx| s.lastfm_create_account(tx)));
+            .child(secondary_button("lastfm-create", &icons::EXTERNAL, "Get an API account…", p).on_press(|s: &mut App, tx: &mut Tx| s.lastfm_create_account(tx)));
         if lastfm.saved.credentials.is_some() {
             buttons = buttons.child(secondary_button("lastfm-forget", &icons::TRASH, "Remove credentials", p).on_press(|s: &mut App| s.lastfm_forget()));
         }

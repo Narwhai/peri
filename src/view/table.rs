@@ -475,6 +475,6 @@ fn details_button(i: usize, p: &Palette) -> El {
         .cursor(Cursor::Pointer)
         .label("Song details")
         .help("Song details (I)")
-        .on_press_tx(move |s: &mut App, tx: &mut Tx| s.show_details(i, tx))
+        .on_press(move |s: &mut App, tx: &mut Tx| s.show_details(i, tx))
         .child(icon(&icons::INFO, 16.0).color(p.tx2))
 }

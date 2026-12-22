@@ -1,7 +1,7 @@
 //! The artist page: their releases or their songs (a tab), the songs they appear on, the songs
 //! that credit them, and related artists. The search page shows the same sections for the artist it finds.
 
-use rune::{Cursor, El, ScrollSpec, col, el, icon, row, text};
+use rune::{Cursor, El, ScrollSpec, Tx, col, el, icon, row, text};
 use rune_kit::{Kit, Menu, MenuItem, Placement, TextInput, popover, scrim};
 
 use super::albums::{album_strip, back_label, cover, cover_image, play_button, secondary_button, song_cover, tinted_button};
@@ -43,7 +43,7 @@ pub(super) fn artist_page(s: &App, name: &str, p: &Palette, kit: &Kit, layer: &m
         .cursor(Cursor::Pointer)
         .label("Back")
         .help("Back (Esc)")
-        .on_press_tx(|s: &mut App, tx| s.go_back(tx))
+        .on_press(|s: &mut App, tx: &mut Tx| s.go_back(tx))
         .child(icon(&icons::BACK, 16.0).color(p.tx2))
         .child(text(back_label(s)).font(TITLE).color(p.tx2));
     let mut body = col().key("artist-page-body").w_full().px(28.0).py(16.0).gap(22.0).child(back).child(head(s, info, others, Some(link_artist(s, info, p, kit, layer)), Some(editable_picture(s, info, p, kit, layer)), p));
@@ -178,8 +178,8 @@ pub(super) fn head(s: &App, info: &ArtistPage, others: &[(Relation, ArtistPage)]
     let mut name = text(info.name.clone()).key("artist-name").font(PAGE_TITLE).color(p.tx).wrap();
     if linked {
         let open = |n: String| move |s: &mut App, tx: &mut rune::Tx| s.show_artist(&n, tx);
-        art = art.cursor(Cursor::Pointer).role("link").label(format!("Open {}", info.name)).on_press_tx(open(info.name.clone()));
-        name = name.cursor(Cursor::Pointer).on_press_tx(open(info.name.clone()));
+        art = art.cursor(Cursor::Pointer).role("link").label(format!("Open {}", info.name)).on_press(open(info.name.clone()));
+        name = name.cursor(Cursor::Pointer).on_press(open(info.name.clone()));
     }
     let mut details = col()
         .gap(6.0)
@@ -197,7 +197,7 @@ pub(super) fn head(s: &App, info: &ArtistPage, others: &[(Relation, ArtistPage)]
     let mut buttons = row().gap(8.0);
     if !info.play_list(s.albums()).is_empty() {
         let (who, with_aliases) = (info.name.clone(), info.with_aliases);
-        buttons = buttons.child(play_button("artist-play", "Play", p).on_press_tx(move |s: &mut App, tx| {
+        buttons = buttons.child(play_button("artist-play", "Play", p).on_press(move |s: &mut App, tx: &mut Tx| {
             let list = page(&who, s.tracks(), s.albums(), s.relations(), with_aliases).play_list(s.albums());
             if let Some(&first) = list.first() {
                 s.play_list(list, first, tx);
@@ -206,7 +206,7 @@ pub(super) fn head(s: &App, info: &ArtistPage, others: &[(Relation, ArtistPage)]
     }
     if !info.discography(s.albums()).is_empty() {
         let (who, with_aliases) = (info.name.clone(), info.with_aliases);
-        buttons = buttons.child(tinted_button("artist-discography", &icons::PLAY, "Play Discography", p).on_press_tx(move |s: &mut App, tx| {
+        buttons = buttons.child(tinted_button("artist-discography", &icons::PLAY, "Play Discography", p).on_press(move |s: &mut App, tx: &mut Tx| {
             let list = page(&who, s.tracks(), s.albums(), s.relations(), with_aliases).discography(s.albums());
             if let Some(&first) = list.first() {
                 s.play_list(list, first, tx);
@@ -216,7 +216,7 @@ pub(super) fn head(s: &App, info: &ArtistPage, others: &[(Relation, ArtistPage)]
     // Play Everything also plays the bands and members, when they have music.
     if !linked && others.iter().any(|(_, o)| !o.all_songs(s.albums()).is_empty()) {
         let (who, with_aliases) = (info.name.clone(), info.with_aliases);
-        buttons = buttons.child(tinted_button("artist-play-everything", &icons::PLAY, "Play Everything", p).on_press_tx(move |s: &mut App, tx| {
+        buttons = buttons.child(tinted_button("artist-play-everything", &icons::PLAY, "Play Everything", p).on_press(move |s: &mut App, tx: &mut Tx| {
             let list = everything(&who, s.tracks(), s.albums(), s.relations(), with_aliases);
             if let Some(&first) = list.first() {
                 s.play_list(list, first, tx);
@@ -231,7 +231,7 @@ pub(super) fn head(s: &App, info: &ArtistPage, others: &[(Relation, ArtistPage)]
     buttons = buttons.children(link);
     if linked {
         let who = info.name.clone();
-        buttons = buttons.child(link_button("open-artist", "Go to artist", p).on_press_tx(move |s: &mut App, tx| s.show_artist(&who, tx)));
+        buttons = buttons.child(link_button("open-artist", "Go to artist", p).on_press(move |s: &mut App, tx: &mut Tx| s.show_artist(&who, tx)));
     }
     details = details.child(el().h(10.0)).child(buttons);
     row().gap(28.0).center_y().child(art).child(details)
@@ -400,7 +400,7 @@ pub(super) fn artist_pill(name: &str, linked: bool, p: &Palette) -> El {
     pill.hover(p.ui.alpha(0.8))
         .cursor(Cursor::Pointer)
         .role("link")
-        .on_press_tx(move |s: &mut App, tx| s.show_artist(&who, tx))
+        .on_press(move |s: &mut App, tx: &mut Tx| s.show_artist(&who, tx))
         .child(text(name.to_string()).font(TITLE).color(p.tx))
 }
 
@@ -674,6 +674,6 @@ fn song_line(s: &App, key: &str, i: usize, list: &[usize], pills: Vec<Option<tab
         .key(format!("{key}-t{i}"))
         .label(format!("{} by {}", t.title, t.artist().unwrap_or_else(|| "unknown artist".into())))
         .on_press(move |s: &mut App| s.selected = Some(i))
-        .on_double_press_tx(move |s: &mut App, tx| s.play_list(list.clone(), i, tx))
+        .on_double_press(move |s: &mut App, tx: &mut Tx| s.play_list(list.clone(), i, tx))
         .on_secondary_press(move |s: &mut App, at, _tx| s.song_menu = Some((SongMenuTarget::Track(i), at)))
 }

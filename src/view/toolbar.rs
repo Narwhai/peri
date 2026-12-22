@@ -168,7 +168,7 @@ fn play_view_button(s: &App, albums: bool, p: &Palette) -> El {
         .press(p.ui.alpha(0.8))
         .cursor(Cursor::Pointer)
         .help("Play the songs in this view")
-        .on_press_tx(move |s: &mut App, tx| s.play_view(active, tx))
+        .on_press(move |s: &mut App, tx: &mut Tx| s.play_view(active, tx))
 }
 
 /// A toolbar popover: `trigger` toggles `panel`, and the body shows while it's open. Selects
@@ -365,13 +365,13 @@ fn views_body(s: &App, p: &Palette, kit: &Kit) -> El {
         if !renaming {
             item = item
                 .cursor(Cursor::Pointer)
-                .on_press_tx(move |s: &mut App, tx| {
+                .on_press(move |s: &mut App, tx: &mut Tx| {
                     // Picking a view closes the menu, as a menu pick does.
                     switch_view(s, i, tx);
                     s.close_panel();
                 })
                 .on_double_press(move |s: &mut App| start_rename(s, i))
-                .child(small_icon_button(format!("play-view{i}"), &icons::PLAY, "Play view", p).on_press_tx(move |s: &mut App, tx| {
+                .child(small_icon_button(format!("play-view{i}"), &icons::PLAY, "Play view", p).on_press(move |s: &mut App, tx: &mut Tx| {
                     s.play_view(i, tx);
                     s.close_panel();
                 }))
@@ -388,7 +388,7 @@ fn views_body(s: &App, p: &Palette, kit: &Kit) -> El {
         .child(divider(p))
         .child(
             col().padding(6.0).child(
-                menu_row("add-view", &icons::PLUS, "New view", p).on_press_tx(|s: &mut App, tx| {
+                menu_row("add-view", &icons::PLUS, "New view", p).on_press(|s: &mut App, tx: &mut Tx| {
                     let name = unique_name(&s.views.list, "New view");
                     s.views.list.push(View::new(name));
                     let i = s.views.list.len() - 1;

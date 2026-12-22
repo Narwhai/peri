@@ -71,7 +71,7 @@ pub(super) fn section(s: &App, a: usize, p: &Palette, kit: &Kit, layer: &mut Vec
                 .focusable(true)
                 .preserve_focus_on_press(true)
                 .label("Add Property")
-                .on_press_tx(move |s: &mut App, tx| start(s, tx, a, Edit::Add))
+                .on_press(move |s: &mut App, tx: &mut Tx| start(s, tx, a, Edit::Add))
                 .child(icon(&icons::PLUS, 12.0).color(p.accent))
                 .child(text("Add Property").font(SMALL).color(p.tx2)),
         ),
@@ -116,11 +116,11 @@ fn property_row(s: &App, a: usize, editor: Option<&PropertyEditor>, f: Field, p:
             .label(format!("Change {name} to another property on this album"))
             .help(format!("{name} · {}", f.type_label()))
             .preserve_focus_on_press(true)
-            .on_press_tx(move |s: &mut App, tx| start(s, tx, a, Edit::Name(f)))
+            .on_press(move |s: &mut App, tx: &mut Tx| start(s, tx, a, Edit::Name(f)))
             .child(text(name.to_owned()).font(SMALL).color(p.tx3).wrap().shrink()),
     };
     // A property made a moment ago can still take another type.
-    let kind = editor.filter(|e| e.fresh == Some(f)).map(|_| type_cell(f.type_label(), p).on_press_tx(move |s: &mut App, tx| start(s, tx, a, Edit::Type(f))));
+    let kind = editor.filter(|e| e.fresh == Some(f)).map(|_| type_cell(f.type_label(), p).on_press(move |s: &mut App, tx: &mut Tx| start(s, tx, a, Edit::Type(f))));
     // The line keeps its key as chips and the type come and go around the field: moving a
     // focused element in the tree counts as leaving it.
     let line = row().key(format!("property-line-{}", f.id)).w_full().center_y();
@@ -203,7 +203,7 @@ fn value_cell(a: usize, f: Field, name: &str, typed: Option<&str>, values: &[Str
         .focusable(true)
         .label(format!("Edit {name}: {said}"))
         .preserve_focus_on_press(true)
-        .on_press_tx(move |s: &mut App, tx| start(s, tx, a, Edit::Values(f)))
+        .on_press(move |s: &mut App, tx: &mut Tx| start(s, tx, a, Edit::Values(f)))
         .child(shown.shrink().min_w(0.0))
 }
 
@@ -223,7 +223,7 @@ fn add_row(s: &App, editor: &PropertyEditor, p: &Palette, kit: &Kit) -> El {
     let highlighted = editor.selected.and_then(|i| s.property_matches().get(i).map(|d| d.field));
     let kind = match highlighted.or_else(|| s.named_property(&editor.input.text)) {
         Some(field) => text(field.type_label()).font(SMALL).color(p.tx3).w(TYPE).px(6.0),
-        None => type_cell("Text", p).on_press_tx(|s: &mut App, tx| advance(s, tx, true)),
+        None => type_cell("Text", p).on_press(|s: &mut App, tx: &mut Tx| advance(s, tx, true)),
     };
     row()
         .key("add-row")
@@ -241,7 +241,7 @@ fn add_row(s: &App, editor: &PropertyEditor, p: &Palette, kit: &Kit) -> El {
                 .hover(p.ui.alpha(0.45))
                 .cursor(Cursor::Text)
                 .preserve_focus_on_press(true)
-                .on_press_tx(|s: &mut App, tx| advance(s, tx, false))
+                .on_press(|s: &mut App, tx: &mut Tx| advance(s, tx, false))
                 .child(text("Empty").font(SMALL).color(p.tx3)),
         )
         .child(kind)
@@ -291,7 +291,7 @@ fn name_menu(s: &App, editor: &PropertyEditor, p: &Palette, kit: &Kit) -> Option
         rows = rows.child(
             option("property-create".into(), &format!("+  Create “{typed}”"), editor.selected.is_none(), p)
                 .child(text(hint).font(SMALL).color(p.tx3))
-                .on_press_tx(|s: &mut App, tx| {
+                .on_press(|s: &mut App, tx: &mut Tx| {
                     if let Some(e) = &mut s.property_editor {
                         e.selected = None;
                     }
@@ -303,7 +303,7 @@ fn name_menu(s: &App, editor: &PropertyEditor, p: &Palette, kit: &Kit) -> Option
         let f = d.field;
         let pick = option(format!("property-{}", f.id), &d.name, editor.selected == Some(i), p)
             .child(text(f.type_label()).font(SMALL).color(p.tx3))
-            .on_press_tx(move |s: &mut App, tx| {
+            .on_press(move |s: &mut App, tx: &mut Tx| {
                 s.pick_property(f);
                 if matches!(s.property_editor.as_ref().map(|e| e.edit), Some(Edit::Values(_))) {
                     tx.focus("property-input", true);
@@ -382,7 +382,7 @@ fn type_index(e: &PropertyEditor, f: Field) -> usize {
 fn type_menu(editor: &PropertyEditor, f: Field, p: &Palette, kit: &Kit) -> El {
     let selected = type_index(editor, f);
     let rows = col().w_full().children(TYPES.into_iter().enumerate().map(|(i, (id, label, kind))| {
-        option(format!("property-kind/{id}"), label, selected == i, p).on_press_tx(move |s: &mut App, tx| {
+        option(format!("property-kind/{id}"), label, selected == i, p).on_press(move |s: &mut App, tx: &mut Tx| {
             s.choose_initial_type(kind);
             tx.focus("property-input", true);
         })

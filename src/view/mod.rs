@@ -24,7 +24,7 @@ mod toolbar;
 
 use std::ops::Range;
 
-use rune::{Color, Cursor, Cx, El, Icon, LineCap, Link, LinkPaint, Path, PointerButton, PointerPress, Shape, Spring, TextStyle, col, el, icon, row, text};
+use rune::{Color, Cursor, Cx, El, Icon, LineCap, Link, LinkPaint, Path, PointerButton, PointerPress, Shape, Spring, TextStyle, Tx, col, el, icon, row, text};
 use rune_kit::{Kit, PaletteSeed, TextInput};
 
 use crate::app::App;
@@ -81,7 +81,7 @@ pub fn view(s: &App, cx: &mut Cx<App>) -> El {
         .child(player::now_playing(s, &p))
         // The mouse's back and forward buttons, anywhere a control doesn't take them.
         .pointer_buttons([PointerButton::Back, PointerButton::Forward])
-        .on_press_tx(|s: &mut App, tx| match tx.button() {
+        .on_press(|s: &mut App, tx: &mut Tx| match tx.button() {
             PointerButton::Back => s.go_back(tx),
             PointerButton::Forward => s.go_forward(),
             _ => {}

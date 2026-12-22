@@ -2,8 +2,8 @@
 //! (`~/.config/peri/prefs.json` on Linux, `%APPDATA%\peri` on Windows,
 //! `~/Library/Application Support/peri` on macOS).
 
-use rune::prefs::Prefs;
-use serde::{Deserialize, Serialize};
+use rune::prefs::{Prefs, PrefsError};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
 use super::property::Property;
 use crate::queue::QueueReplace;
@@ -131,6 +131,17 @@ impl Store {
         Store { prefs: Prefs::memory() }
     }
 
+    /// The value under `key`; none when it's unset or isn't a `T`.
+    fn get<T: DeserializeOwned>(&self, key: &str) -> Option<T> {
+        serde_json::from_value(super::json::from_rune(&self.prefs.get(key)?)).ok()
+    }
+
+    /// Sets `key` and saves the preferences.
+    fn set<T: Serialize + ?Sized>(&mut self, key: &str, value: &T) -> Result<(), PrefsError> {
+        let value = serde_json::to_value(value).map_err(|e| PrefsError::Serialize(e.to_string()))?;
+        self.prefs.set(key, &super::json::to_rune(value))
+    }
+
     /// The play log, beside the preferences file; in memory when they are. The error tells of
     /// lines it couldn't read.
     pub fn plays(&self) -> (crate::plays::Plays, Option<String>) {
@@ -192,11 +203,11 @@ impl Store {
         if !self.prefs.contains(QUEUE_REPLACE_KEY) {
             return Ok(QueueReplace::default());
         }
-        self.prefs.get(QUEUE_REPLACE_KEY).ok_or_else(|| format!("Couldn't read \"{QUEUE_REPLACE_KEY}\" in the preferences"))
+        self.get(QUEUE_REPLACE_KEY).ok_or_else(|| format!("Couldn't read \"{QUEUE_REPLACE_KEY}\" in the preferences"))
     }
 
     pub fn save_queue_replace(&mut self, policy: QueueReplace) -> Result<(), String> {
-        self.prefs.set(QUEUE_REPLACE_KEY, &policy).map_err(|e| format!("Couldn't save the queue setting: {e}"))
+        self.set(QUEUE_REPLACE_KEY, &policy).map_err(|e| format!("Couldn't save the queue setting: {e}"))
     }
 
     /// Whether the queue panel is pinned open beside the page; false when unset.
@@ -204,37 +215,37 @@ impl Store {
         if !self.prefs.contains(QUEUE_PINNED_KEY) {
             return Ok(false);
         }
-        self.prefs.get(QUEUE_PINNED_KEY).ok_or_else(|| format!("Couldn't read \"{QUEUE_PINNED_KEY}\" in the preferences"))
+        self.get(QUEUE_PINNED_KEY).ok_or_else(|| format!("Couldn't read \"{QUEUE_PINNED_KEY}\" in the preferences"))
     }
 
     pub fn save_queue_pinned(&mut self, pinned: bool) -> Result<(), String> {
-        self.prefs.set(QUEUE_PINNED_KEY, &pinned).map_err(|e| format!("Couldn't save the queue panel: {e}"))
+        self.set(QUEUE_PINNED_KEY, &pinned).map_err(|e| format!("Couldn't save the queue panel: {e}"))
     }
 
     /// The saved views, or the default when there is none or it's from an incompatible version.
     pub fn load(&self) -> Views {
-        self.prefs.get::<Views>(KEY).filter(|b| b.version == VERSION).map_or_else(Views::default, Views::normalized)
+        self.get::<Views>(KEY).filter(|b| b.version == VERSION).map_or_else(Views::default, Views::normalized)
     }
 
     /// A fallback to All songs isn't evidence that no saved view references a property.
     pub fn check_views(&self) -> Result<(), String> {
-        if self.prefs.contains(KEY) && self.prefs.get::<Views>(KEY).is_none_or(|v| v.version != VERSION) {
+        if self.prefs.contains(KEY) && self.get::<Views>(KEY).is_none_or(|v| v.version != VERSION) {
             return Err("Can't check saved views. Check the views in prefs.json before editing properties.".into());
         }
         Ok(())
     }
 
     pub fn save(&mut self, views: &Views) -> Result<(), String> {
-        self.prefs.set(KEY, views).map_err(|e| format!("Couldn't save views: {e}"))
+        self.set(KEY, views).map_err(|e| format!("Couldn't save views: {e}"))
     }
 
     /// The saved library folders and files, scanned at launch; none when nothing is saved.
     pub fn load_library(&self) -> Vec<std::path::PathBuf> {
-        self.prefs.get(LIBRARY_KEY).unwrap_or_default()
+        self.get(LIBRARY_KEY).unwrap_or_default()
     }
 
     pub fn save_library(&mut self, roots: &[std::path::PathBuf]) -> Result<(), String> {
-        self.prefs.set(LIBRARY_KEY, roots).map_err(|e| format!("Couldn't save the library folders: {e}"))
+        self.set(LIBRARY_KEY, roots).map_err(|e| format!("Couldn't save the library folders: {e}"))
     }
 
     /// The merges and links between artists, hand-edited under `artists`; none when unset,
@@ -243,11 +254,11 @@ impl Store {
         if !self.prefs.contains(ARTISTS_KEY) {
             return Ok(Default::default());
         }
-        self.prefs.get(ARTISTS_KEY).ok_or_else(|| format!("Couldn't read \"{ARTISTS_KEY}\" in the preferences: check its merges and links"))
+        self.get(ARTISTS_KEY).ok_or_else(|| format!("Couldn't read \"{ARTISTS_KEY}\" in the preferences: check its merges and links"))
     }
 
     pub fn save_relations(&mut self, relations: &crate::relations::Relations) -> Result<(), String> {
-        self.prefs.set(ARTISTS_KEY, relations).map_err(|e| format!("Couldn't save the artist links: {e}"))
+        self.set(ARTISTS_KEY, relations).map_err(|e| format!("Couldn't save the artist links: {e}"))
     }
 
     /// The graph's camera and hidden link kinds; the default when unset, an error when unreadable.
@@ -255,11 +266,11 @@ impl Store {
         if !self.prefs.contains(GRAPH_KEY) {
             return Ok(Default::default());
         }
-        self.prefs.get(GRAPH_KEY).ok_or_else(|| format!("Couldn't read \"{GRAPH_KEY}\" in the preferences"))
+        self.get(GRAPH_KEY).ok_or_else(|| format!("Couldn't read \"{GRAPH_KEY}\" in the preferences"))
     }
 
     pub fn save_graph(&mut self, saved: &crate::graph::state::Saved) -> Result<(), String> {
-        self.prefs.set(GRAPH_KEY, saved).map_err(|e| format!("Couldn't save the graph view: {e}"))
+        self.set(GRAPH_KEY, saved).map_err(|e| format!("Couldn't save the graph view: {e}"))
     }
 
     /// Where the graph's layout is cached, beside the preferences; none when they're in memory.
@@ -272,11 +283,11 @@ impl Store {
         if !self.prefs.contains(TAB_KEY) {
             return Ok(None);
         }
-        self.prefs.get(TAB_KEY).map(Some).ok_or_else(|| format!("Couldn't read \"{TAB_KEY}\" in the preferences"))
+        self.get(TAB_KEY).map(Some).ok_or_else(|| format!("Couldn't read \"{TAB_KEY}\" in the preferences"))
     }
 
     pub fn save_tab(&mut self, tab: &crate::app::Tab) -> Result<(), String> {
-        self.prefs.set(TAB_KEY, tab).map_err(|e| format!("Couldn't save the open tab: {e}"))
+        self.set(TAB_KEY, tab).map_err(|e| format!("Couldn't save the open tab: {e}"))
     }
 
     /// The light, dark or system appearance; System when unset, an error when unreadable.
@@ -284,11 +295,11 @@ impl Store {
         if !self.prefs.contains(APPEARANCE_KEY) {
             return Ok(Appearance::default());
         }
-        self.prefs.get(APPEARANCE_KEY).ok_or_else(|| format!("Couldn't read \"{APPEARANCE_KEY}\" in the preferences"))
+        self.get(APPEARANCE_KEY).ok_or_else(|| format!("Couldn't read \"{APPEARANCE_KEY}\" in the preferences"))
     }
 
     pub fn save_appearance(&mut self, appearance: Appearance) -> Result<(), String> {
-        self.prefs.set(APPEARANCE_KEY, &appearance).map_err(|e| format!("Couldn't save the appearance: {e}"))
+        self.set(APPEARANCE_KEY, &appearance).map_err(|e| format!("Couldn't save the appearance: {e}"))
     }
 
     /// The Unlistened Releases order; Newest when unset, an error when unreadable.
@@ -296,11 +307,11 @@ impl Store {
         if !self.prefs.contains(UNLISTENED_ORDER_KEY) {
             return Ok(crate::app::UnlistenedOrder::default());
         }
-        self.prefs.get(UNLISTENED_ORDER_KEY).ok_or_else(|| format!("Couldn't read \"{UNLISTENED_ORDER_KEY}\" in the preferences"))
+        self.get(UNLISTENED_ORDER_KEY).ok_or_else(|| format!("Couldn't read \"{UNLISTENED_ORDER_KEY}\" in the preferences"))
     }
 
     pub fn save_unlistened_order(&mut self, order: crate::app::UnlistenedOrder) -> Result<(), String> {
-        self.prefs.set(UNLISTENED_ORDER_KEY, &order).map_err(|e| format!("Couldn't save the Unlistened Releases order: {e}"))
+        self.set(UNLISTENED_ORDER_KEY, &order).map_err(|e| format!("Couldn't save the Unlistened Releases order: {e}"))
     }
 
     /// The window the Home leaderboards show; all time when unset, an error when unreadable.
@@ -308,11 +319,11 @@ impl Store {
         if !self.prefs.contains(TOP_WINDOW_KEY) {
             return Ok(crate::top::Window::default());
         }
-        self.prefs.get(TOP_WINDOW_KEY).ok_or_else(|| format!("Couldn't read \"{TOP_WINDOW_KEY}\" in the preferences"))
+        self.get(TOP_WINDOW_KEY).ok_or_else(|| format!("Couldn't read \"{TOP_WINDOW_KEY}\" in the preferences"))
     }
 
     pub fn save_top_window(&mut self, window: crate::top::Window) -> Result<(), String> {
-        self.prefs.set(TOP_WINDOW_KEY, &window).map_err(|e| format!("Couldn't save the top window: {e}"))
+        self.set(TOP_WINDOW_KEY, &window).map_err(|e| format!("Couldn't save the top window: {e}"))
     }
 
     /// The discovery tab; Unlistened when unset, an error when unreadable.
@@ -320,11 +331,11 @@ impl Store {
         if !self.prefs.contains(DISCOVER_KEY) {
             return Ok(crate::discover::Tab::default());
         }
-        self.prefs.get(DISCOVER_KEY).ok_or_else(|| format!("Couldn't read \"{DISCOVER_KEY}\" in the preferences"))
+        self.get(DISCOVER_KEY).ok_or_else(|| format!("Couldn't read \"{DISCOVER_KEY}\" in the preferences"))
     }
 
     pub fn save_discover(&mut self, tab: crate::discover::Tab) -> Result<(), String> {
-        self.prefs.set(DISCOVER_KEY, &tab).map_err(|e| format!("Couldn't save the discovery tab: {e}"))
+        self.set(DISCOVER_KEY, &tab).map_err(|e| format!("Couldn't save the discovery tab: {e}"))
     }
 
     /// The theme; Bolis when unset, an error when unreadable.
@@ -332,29 +343,29 @@ impl Store {
         if !self.prefs.contains(THEME_KEY) {
             return Ok(Theme::default());
         }
-        self.prefs.get(THEME_KEY).ok_or_else(|| format!("Couldn't read \"{THEME_KEY}\" in the preferences"))
+        self.get(THEME_KEY).ok_or_else(|| format!("Couldn't read \"{THEME_KEY}\" in the preferences"))
     }
 
     pub fn save_theme(&mut self, theme: Theme) -> Result<(), String> {
-        self.prefs.set(THEME_KEY, &theme).map_err(|e| format!("Couldn't save the theme: {e}"))
+        self.set(THEME_KEY, &theme).map_err(|e| format!("Couldn't save the theme: {e}"))
     }
 
     /// The window's zoom, 1.0 when unset or unreadable.
     /// Whether artist pictures are looked up online; off unless the user turned it on.
     pub fn load_picture_lookups(&self) -> bool {
-        self.prefs.get::<bool>(PICTURE_LOOKUPS_KEY).unwrap_or(false)
+        self.get::<bool>(PICTURE_LOOKUPS_KEY).unwrap_or(false)
     }
 
     pub fn save_picture_lookups(&mut self, on: bool) -> Result<(), String> {
-        self.prefs.set(PICTURE_LOOKUPS_KEY, &on).map_err(|e| format!("Couldn't save the picture lookup setting: {e}"))
+        self.set(PICTURE_LOOKUPS_KEY, &on).map_err(|e| format!("Couldn't save the picture lookup setting: {e}"))
     }
 
     pub fn load_zoom(&self) -> f32 {
-        self.prefs.get::<f32>(ZOOM_KEY).map_or(1.0, crate::app::clamp_zoom)
+        self.get::<f32>(ZOOM_KEY).map_or(1.0, crate::app::clamp_zoom)
     }
 
     pub fn save_zoom(&mut self, zoom: f32) -> Result<(), String> {
-        self.prefs.set(ZOOM_KEY, &zoom).map_err(|e| format!("Couldn't save the zoom: {e}"))
+        self.set(ZOOM_KEY, &zoom).map_err(|e| format!("Couldn't save the zoom: {e}"))
     }
 
     /// The Last.fm API credentials and session; none when unset, an error when unreadable.
@@ -362,14 +373,14 @@ impl Store {
         if !self.prefs.contains(LASTFM_KEY) {
             return Ok(None);
         }
-        self.prefs.get(LASTFM_KEY).map(Some).ok_or_else(|| format!("Couldn't read \"{LASTFM_KEY}\" in the preferences"))
+        self.get(LASTFM_KEY).map(Some).ok_or_else(|| format!("Couldn't read \"{LASTFM_KEY}\" in the preferences"))
     }
 
     /// Saves the Last.fm settings, or removes them when there's nothing to keep.
     pub fn save_lastfm(&mut self, saved: &crate::lastfm::Saved) -> Result<(), String> {
         let result = match (&saved.credentials, &saved.session) {
             (None, None) => self.prefs.remove(LASTFM_KEY),
-            _ => self.prefs.set(LASTFM_KEY, saved),
+            _ => self.set(LASTFM_KEY, saved),
         };
         result.map_err(|e| format!("Couldn't save the Last.fm settings: {e}"))
     }

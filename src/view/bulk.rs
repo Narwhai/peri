@@ -47,7 +47,7 @@ fn bar(s: &App, p: &Palette) -> El {
         return bar.child(button("bulk-dismiss", "Dismiss", p.tx2, p).on_press(|s: &mut App| s.bulk_done = None));
     }
     let edit = if count > 0 {
-        button("bulk-edit", "Edit properties…", p.on_accent, p).fill(p.accent).hover(p.accent.alpha(0.88)).on_press_tx(open)
+        button("bulk-edit", "Edit properties…", p.on_accent, p).fill(p.accent).hover(p.accent.alpha(0.88)).on_press(open)
     } else {
         // Holds its place, so the bar doesn't jump with the first album.
         button("bulk-edit", "Edit properties…", p.tx3, p).cursor(Cursor::Default).hover(p.ui.alpha(0.0)).press(p.ui.alpha(0.0)).disabled(true)
@@ -297,7 +297,7 @@ fn dropdown(s: &App, b: &Bulk, p: &Palette, kit: &Kit) -> Option<El> {
             let mut rows = col().w_full();
             if create {
                 let label = format!("+  Create “{}”", b.name.text.trim());
-                rows = rows.child(properties::option("bulk-create".into(), &label, b.highlighted.is_none(), p).on_press_tx(|s: &mut App, tx| {
+                rows = rows.child(properties::option("bulk-create".into(), &label, b.highlighted.is_none(), p).on_press(|s: &mut App, tx: &mut Tx| {
                     s.create_bulk_property();
                     tx.focus("bulk-value", true);
                 }));
@@ -306,7 +306,7 @@ fn dropdown(s: &App, b: &Bulk, p: &Palette, kit: &Kit) -> Option<El> {
                 rows = rows.child(
                     properties::option(format!("bulk-property-{}", f.id), &name, b.highlighted == Some(i), p)
                         .child(text(f.type_label()).font(SMALL).color(p.tx3))
-                        .on_press_tx(move |s: &mut App, tx| {
+                        .on_press(move |s: &mut App, tx: &mut Tx| {
                             s.pick_bulk_property(f);
                             accept_name(s, tx);
                         }),

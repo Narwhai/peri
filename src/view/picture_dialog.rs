@@ -3,7 +3,7 @@
 //! release's cover), and other pictures to use: any of their releases' covers, or the pictures
 //! Wikimedia has.
 
-use rune::{Cursor, El, ScrollSpec, col, el, row, text};
+use rune::{Cursor, El, ScrollSpec, Tx, col, el, row, text};
 use rune_kit::{Dialog, Kit};
 
 use super::albums::{cover, cover_image, secondary_button};
@@ -88,7 +88,7 @@ fn source(s: &App, shown: &Shown, first: Option<usize>, p: &Palette) -> Vec<El> 
         }));
     }
     actions = actions
-        .child(secondary_button("picture-choose", &icons::FOLDER_OPEN, "Choose image…", p).on_press_tx(|s: &mut App, tx| {
+        .child(secondary_button("picture-choose", &icons::FOLDER_OPEN, "Choose image…", p).on_press(|s: &mut App, tx: &mut Tx| {
             s.close_picture_dialog();
             s.choose_artist_picture(tx);
         }))
@@ -128,7 +128,7 @@ fn link(key: &str, label: &str, url: String, p: &Palette) -> El {
         .cursor(Cursor::Pointer)
         .role("link")
         .help(url.clone())
-        .on_press_tx(move |s: &mut App, tx| {
+        .on_press(move |s: &mut App, tx: &mut Tx| {
             if let Err(e) = tx.open_url(&url) {
                 s.error = Some(format!("Couldn't open {url}: {e}"));
             }

@@ -8,6 +8,7 @@
 //! - [`store`]: the views saved as JSON in the app's config folder.
 
 pub mod filter;
+mod json;
 pub mod property;
 pub mod store;
 pub mod view;

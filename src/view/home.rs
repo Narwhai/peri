@@ -71,11 +71,11 @@ fn top_block(s: &App, p: &Palette) -> El {
     }
     let artists = top.artists.iter().enumerate().fold(col().key("top-artists").grow(1.0).min_w(220.0).gap(4.0), |c, (n, r)| {
         let name = r.item.clone();
-        c.child(top_row(format!("top-artist{n}"), &r.item, r.plays, p).role("link").cursor(Cursor::Pointer).on_press_tx(move |s: &mut App, tx| s.show_artist(&name, tx)))
+        c.child(top_row(format!("top-artist{n}"), &r.item, r.plays, p).role("link").cursor(Cursor::Pointer).on_press(move |s: &mut App, tx: &mut Tx| s.show_artist(&name, tx)))
     });
     let albums = top.albums.iter().enumerate().fold(col().key("top-albums").grow(1.0).min_w(220.0).gap(4.0), |c, (n, r)| {
         let (a, title) = (r.item, s.albums()[r.item].title.clone());
-        c.child(top_row(format!("top-album{n}"), &title, r.plays, p).role("link").cursor(Cursor::Pointer).on_press_tx(move |s: &mut App, tx| s.show_album(a, tx)))
+        c.child(top_row(format!("top-album{n}"), &title, r.plays, p).role("link").cursor(Cursor::Pointer).on_press(move |s: &mut App, tx: &mut Tx| s.show_album(a, tx)))
     });
     let songs = top.songs.iter().enumerate().fold(col().key("top-songs").grow(1.0).min_w(220.0).gap(4.0), |c, (n, r)| {
         let t = &s.tracks()[r.item];
@@ -186,7 +186,7 @@ fn people_block(s: &App, p: &Palette) -> El {
                     .cursor(Cursor::Pointer)
                     .role("link")
                     .label(name.clone())
-                    .on_press_tx(move |s: &mut App, tx| s.show_artist(&name, tx))
+                    .on_press(move |s: &mut App, tx: &mut Tx| s.show_artist(&name, tx))
                     .child(text(format!("{}  {}", r.item, r.plays)).font(SMALL).color(p.tx)),
             );
         }
@@ -282,9 +282,9 @@ fn recent_albums(s: &App, p: &Palette) -> El {
         .w_full()
         .items_center()
         .gap(6.0)
-        .child(arrow_button("recent-albums-prev", &icons::BACK, "Scroll back", p).on_press_tx(|s: &mut App, tx| page_strip(s, tx, -1.0)))
+        .child(arrow_button("recent-albums-prev", &icons::BACK, "Scroll back", p).on_press(|s: &mut App, tx: &mut Tx| page_strip(s, tx, -1.0)))
         .child(viewport)
-        .child(arrow_button("recent-albums-next", &icons::FORWARD, "Scroll forward", p).on_press_tx(|s: &mut App, tx| page_strip(s, tx, 1.0)));
+        .child(arrow_button("recent-albums-next", &icons::FORWARD, "Scroll forward", p).on_press(|s: &mut App, tx: &mut Tx| page_strip(s, tx, 1.0)));
     col().key("recent-albums").w_full().gap(10.0).child(text("Recently Added").font(HEADING).color(p.tx)).child(nav)
 }
 
@@ -435,6 +435,6 @@ fn song_line(s: &App, i: usize, list: &[usize], stripe: bool, columns: table::Co
         .label(format!("{} by {}", t.title, t.artist().unwrap_or_else(|| "unknown artist".into())))
         .cursor(Cursor::Pointer)
         .on_press(move |s: &mut App| s.selected = Some(i))
-        .on_double_press_tx(move |s: &mut App, tx| s.play_list(list.clone(), i, tx))
+        .on_double_press(move |s: &mut App, tx: &mut Tx| s.play_list(list.clone(), i, tx))
         .on_secondary_press(move |s: &mut App, at, _tx| s.song_menu = Some((SongMenuTarget::Track(i), at)))
 }

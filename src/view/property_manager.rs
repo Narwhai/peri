@@ -67,7 +67,7 @@ fn scroll(key: &'static str) -> El {
 
 fn button(key: impl Into<String>, label: impl Into<String>, p: &Palette) -> El {
     row()
-        .key(key)
+        .key(key.into())
         .role("button")
         .focusable(true)
         .label(label)
@@ -88,12 +88,12 @@ fn cancel(p: &Palette) -> El {
 }
 
 fn save(label: &'static str, p: &Palette) -> El {
-    command("manager-submit", label, p.on_accent, p).fill(p.accent).hover(p.accent.alpha(0.88)).on_press_tx(submit)
+    command("manager-submit", label, p.on_accent, p).fill(p.accent).hover(p.accent.alpha(0.88)).on_press(submit)
 }
 
 fn confirm(label: &'static str, danger: bool, p: &Palette) -> El {
     let ink = if danger { p.red } else { p.selected };
-    command("manager-confirm", label, ink, p).fill(ink.alpha(0.12)).hover(ink.alpha(0.2)).on_press_tx(submit)
+    command("manager-confirm", label, ink, p).fill(ink.alpha(0.12)).hover(ink.alpha(0.2)).on_press(submit)
 }
 
 fn edit(s: &mut App, tx: &mut Tx, action: Action) {
@@ -157,7 +157,7 @@ fn sidebar(s: &App, m: &Manager, p: &Palette) -> El {
             .gap(6.0)
             .px(8.0)
             .help(format!("{} · {}", d.name, f.type_label()))
-            .on_press_tx(move |s: &mut App, tx| {
+            .on_press(move |s: &mut App, tx: &mut Tx| {
                 s.select_managed_field(f);
                 tx.scroll_to_y("manager-list", 0.0);
             })
@@ -172,7 +172,7 @@ fn sidebar(s: &App, m: &Manager, p: &Palette) -> El {
         .child(text("Properties").font(GROUP).color(p.tx2).px(8.0).py(6.0))
         .child(scroll("manager-fields").gap(2.0).children(items))
         .child(toolbar::divider(p))
-        .child(add_button("manager-new-field", "Add property", p).on_press_tx(|s: &mut App, tx| {
+        .child(add_button("manager-new-field", "Add property", p).on_press(|s: &mut App, tx: &mut Tx| {
             edit(s, tx, Action::NewField(Kind::List));
         }))
 }
@@ -189,7 +189,7 @@ fn kinds(selected: Kind, p: &Palette, pick: impl Fn(&mut App, &mut Tx, Kind) + C
             .h(34.0)
             .center()
             .fill(if active { p.selected.alpha(0.14) } else { p.ui.alpha(0.3) })
-            .on_press_tx(move |s: &mut App, tx| pick(s, tx, kind))
+            .on_press(move |s: &mut App, tx: &mut Tx| pick(s, tx, kind))
             .child(text(label).font(TITLE).color(if active { p.selected } else { p.tx2 }))
     })
 }
@@ -244,7 +244,7 @@ fn heading(m: &Manager, field: Field, name: &str, p: &Palette, kit: &Kit) -> El 
                 .min_w(0.0)
                 .cursor(Cursor::Text)
                 .help(format!("Rename “{name}” across the library"))
-                .on_press_tx(|s: &mut App, tx| edit(s, tx, Action::RenameField))
+                .on_press(|s: &mut App, tx: &mut Tx| edit(s, tx, Action::RenameField))
                 .child(text(name.to_owned()).font(HEADING).color(p.tx).truncate().shrink())
                 .child(icon(&icons::EDIT, 13.0).color(p.tx3)),
         )
@@ -264,7 +264,7 @@ fn heading(m: &Manager, field: Field, name: &str, p: &Palette, kit: &Kit) -> El 
             toolbar::small_icon_button("manager-delete-field".into(), &icons::TRASH, "Delete property", p)
                 .role("button")
                 .focusable(true)
-                .on_press_tx(|s: &mut App, tx| {
+                .on_press(|s: &mut App, tx: &mut Tx| {
                     s.manage(Action::DeleteField);
                     tx.focus("manager-cancel", false);
                 }),
@@ -322,7 +322,7 @@ fn search(m: &Manager, field: Field, p: &Palette, kit: &Kit) -> El {
         .grow(1.0)
         .shrink();
     bar.child(search).children(
-        field.vocabulary().then(|| add_button("manager-new-value", "Add value", p).on_press_tx(|s: &mut App, tx| edit(s, tx, Action::NewValue))),
+        field.vocabulary().then(|| add_button("manager-new-value", "Add value", p).on_press(|s: &mut App, tx: &mut Tx| edit(s, tx, Action::NewValue))),
     )
 }
 
@@ -375,7 +375,7 @@ fn sort_button(m: &Manager, sort: Sort, p: &Palette) -> El {
     button(key, format!("Sort by {label}"), p)
         .h(28.0)
         .px(7.0)
-        .on_press_tx(move |s: &mut App, tx| {
+        .on_press(move |s: &mut App, tx: &mut Tx| {
             s.sort_managed(sort);
             tx.scroll_to_y("manager-list", 0.0);
         })
@@ -402,7 +402,7 @@ fn value_row(m: &Manager, field: Field, i: usize, p: &Palette, kit: &Kit) -> El 
             .px(7.0)
             .cursor(Cursor::Text)
             .help(format!("{edit_label} “{label}” across the library"))
-            .on_press_tx(move |s: &mut App, tx| edit(s, tx, Action::Rename(i)))
+            .on_press(move |s: &mut App, tx: &mut Tx| edit(s, tx, Action::Rename(i)))
             .child(shown.clone());
         // A note is its own album's writing: listed here, edited there.
         let name = if field.kind == Kind::Notes { row().grow(1.0).shrink().min_w(0.0).px(7.0).child(shown) } else { name };
@@ -441,7 +441,7 @@ fn value_row(m: &Manager, field: Field, i: usize, p: &Palette, kit: &Kit) -> El 
 
 fn disclosure(m: &Manager, action: Action, key: String, label: String, p: &Palette) -> El {
     let active = m.action == action;
-    let item = button(key, label, p).on_press_tx(move |s: &mut App, tx| {
+    let item = button(key, label, p).on_press(move |s: &mut App, tx: &mut Tx| {
         if active {
             s.manage(Action::Idle);
         } else {
@@ -465,17 +465,17 @@ fn actions(m: &Manager, i: usize, field: Field, p: &Palette) -> El {
         .center_y()
         .gap(4.0)
         .children((field.kind != Kind::Notes).then(|| {
-            command(format!("manager-rename-{i}"), edit_label, p.tx, p).on_press_tx(move |s: &mut App, tx| edit(s, tx, Action::Rename(i)))
+            command(format!("manager-rename-{i}"), edit_label, p.tx, p).on_press(move |s: &mut App, tx: &mut Tx| edit(s, tx, Action::Rename(i)))
         }))
         .children((vocab && m.rows.len() > 1).then(|| merge_button(i, p)))
-        .child(command(format!("manager-delete-{i}"), delete_label, p.red, p).on_press_tx(move |s: &mut App, tx| {
+        .child(command(format!("manager-delete-{i}"), delete_label, p.red, p).on_press(move |s: &mut App, tx: &mut Tx| {
             s.confirm_managed_change(i, None);
             reveal_confirmation(tx);
         }))
 }
 
 fn merge_button(i: usize, p: &Palette) -> El {
-    command(format!("manager-merge-{i}"), "Merge into…", p.selected, p).on_press_tx(move |s: &mut App, tx| {
+    command(format!("manager-merge-{i}"), "Merge into…", p.selected, p).on_press(move |s: &mut App, tx: &mut Tx| {
         s.manage(Action::Merge(i));
         tx.focus("manager-cancel", false);
         tx.scroll_center_in_instant("manager-list", "manager-detail-title");
@@ -510,7 +510,7 @@ fn destinations(m: &Manager, i: usize, p: &Palette) -> El {
             .help(label.clone())
             .child(text(label.clone()).font(TITLE).color(p.selected).truncate().grow(1.0).shrink())
             .child(text(count(target.albums.len(), "album")).font(SMALL).color(p.tx2))
-            .on_press_tx(move |s: &mut App, tx| {
+            .on_press(move |s: &mut App, tx: &mut Tx| {
                 s.confirm_managed_change(i, Some(label.clone()));
                 reveal_confirmation(tx);
             })

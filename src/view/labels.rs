@@ -1,6 +1,6 @@
 //! The label page: the albums released under a record label, one block per release type.
 
-use rune::{Cursor, El, ScrollSpec, col, el, icon, row, text};
+use rune::{Cursor, El, ScrollSpec, Tx, col, el, icon, row, text};
 
 use super::albums::{album_wall, back_label, cover, cover_image, play_button};
 use super::*;
@@ -24,7 +24,7 @@ pub(super) fn label_page(s: &App, name: &str, p: &Palette) -> El {
         .cursor(Cursor::Pointer)
         .label("Back")
         .help("Back (Esc)")
-        .on_press_tx(|s: &mut App, tx| s.go_back(tx))
+        .on_press(|s: &mut App, tx: &mut Tx| s.go_back(tx))
         .child(icon(&icons::BACK, 16.0).color(p.tx2))
         .child(text(back_label(s)).font(TITLE).color(p.tx2));
 
@@ -56,7 +56,7 @@ pub(super) fn label_page(s: &App, name: &str, p: &Palette) -> El {
         .child(text(counts.join("  •  ")).key("label-counts").font(BODY).color(p.tx3));
     if !info.albums.is_empty() {
         let who = info.name.clone();
-        details = details.child(el().h(10.0)).child(row().gap(8.0).child(play_button("label-play", "Play", p).on_press_tx(move |s: &mut App, tx| {
+        details = details.child(el().h(10.0)).child(row().gap(8.0).child(play_button("label-play", "Play", p).on_press(move |s: &mut App, tx: &mut Tx| {
             let list = page(&who, s.albums()).play_list(s.albums());
             if let Some(&first) = list.first() {
                 s.play_list(list, first, tx);

@@ -180,7 +180,7 @@ fn group_header(section: &Section, g: usize, open: bool, p: &Palette) -> El {
         .label(format!("{title}, {}", section.items.len()))
         .cursor(Cursor::Pointer)
         .hover(p.ui.alpha(0.25))
-        .on_press_tx(move |s: &mut App, tx: &mut Tx| {
+        .on_press(move |s: &mut App, tx: &mut Tx| {
             s.toggle_section(&title);
             tx.keep_on_screen(&keep);
         })
@@ -203,7 +203,7 @@ fn track_row(t: &Track, i: usize, section: Option<usize>, number: usize, selecte
         .press(p.ui.alpha(0.5))
         .label(format!("{} by {}", t.title, t.artist().as_deref().unwrap_or("unknown artist")))
         .on_press(move |s: &mut App| s.selected = Some(i))
-        .on_double_press_tx(move |s: &mut App, tx| s.play_index(i, tx))
+        .on_double_press(move |s: &mut App, tx: &mut Tx| s.play_index(i, tx))
         .on_secondary_press(move |s: &mut App, at, _tx| s.song_menu = Some((SongMenuTarget::Track(i), at)))
 }
 
@@ -226,5 +226,5 @@ fn empty_state(s: &App, p: &Palette) -> El {
         .child(text(title).font(HEADING).color(p.tx))
         .child(text(detail).font(BODY).color(p.tx3).max_w(360.0).wrap().align(Align::Center))
         .child(el().h(6.0))
-        .child(pill_button("open-empty", "Open folder…", p).on_press_tx(|s: &mut App, tx| s.open_folder(tx)))
+        .child(pill_button("open-empty", "Open folder…", p).on_press(|s: &mut App, tx: &mut Tx| s.open_folder(tx)))
 }

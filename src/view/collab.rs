@@ -1,7 +1,7 @@
 //! The collaboration page: what two or more artists released together, then the songs
 //! they're on together elsewhere.
 
-use rune::{Cursor, El, ScrollSpec, col, el, icon, row, text};
+use rune::{Cursor, El, ScrollSpec, Tx, col, el, icon, row, text};
 
 use super::albums::{back_label, cover, cover_image, play_button, tinted_button};
 use super::artists::{boxed, release_strips, songs};
@@ -27,7 +27,7 @@ pub(super) fn collab_page(s: &App, names: &[String], p: &Palette) -> El {
         .cursor(Cursor::Pointer)
         .label("Back")
         .help("Back (Esc)")
-        .on_press_tx(|s: &mut App, tx| s.go_back(tx))
+        .on_press(|s: &mut App, tx: &mut Tx| s.go_back(tx))
         .child(icon(&icons::BACK, 16.0).color(p.tx2))
         .child(text(back_label(s)).font(TITLE).color(p.tx2));
 
@@ -57,7 +57,7 @@ pub(super) fn collab_page(s: &App, names: &[String], p: &Palette) -> El {
     let mut buttons = row().gap(8.0);
     if songs_together > 0 {
         let who = names.to_vec();
-        buttons = buttons.child(play_button("collab-play", "Play", p).on_press_tx(move |s: &mut App, tx| {
+        buttons = buttons.child(play_button("collab-play", "Play", p).on_press(move |s: &mut App, tx: &mut Tx| {
             let list = page(&who, s.tracks(), s.albums(), s.relations()).play_list(s.albums());
             if let Some(&first) = list.first() {
                 s.play_list(list, first, tx);
@@ -66,7 +66,7 @@ pub(super) fn collab_page(s: &App, names: &[String], p: &Palette) -> El {
     }
     if !info.albums.is_empty() {
         let who = names.to_vec();
-        buttons = buttons.child(tinted_button("collab-discography", &icons::PLAY, "Play Discography", p).on_press_tx(move |s: &mut App, tx| {
+        buttons = buttons.child(tinted_button("collab-discography", &icons::PLAY, "Play Discography", p).on_press(move |s: &mut App, tx: &mut Tx| {
             let list = page(&who, s.tracks(), s.albums(), s.relations()).discography(s.albums());
             if let Some(&first) = list.first() {
                 s.play_list(list, first, tx);

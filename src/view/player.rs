@@ -22,7 +22,7 @@ pub(super) fn now_playing(s: &App, p: &Palette) -> El {
             .label("Show album")
             .help("Show album")
             .press_scale(0.96)
-            .on_press_tx(move |s: &mut App, tx| s.show_album(a, tx));
+            .on_press(move |s: &mut App, tx: &mut Tx| s.show_album(a, tx));
     }
     let (title, artist) = match track {
         Some(t) => (song_title(t, p.tx), song_artist(t, p.tx2).unwrap_or_else(|| text("Unknown artist").color(p.tx2))),
@@ -30,7 +30,7 @@ pub(super) fn now_playing(s: &App, p: &Palette) -> El {
     };
     let mut title = title.key("np-title").font(TITLE).truncate();
     if let Some(a) = s.current.and_then(|c| s.album_of(c)) {
-        title = title.cursor(Cursor::Pointer).label("Show album").help("Show album").on_press_tx(move |s: &mut App, tx| s.show_album(a, tx));
+        title = title.cursor(Cursor::Pointer).label("Show album").help("Show album").on_press(move |s: &mut App, tx: &mut Tx| s.show_album(a, tx));
     }
     let info = col()
         .w(220.0)
@@ -47,7 +47,7 @@ pub(super) fn now_playing(s: &App, p: &Palette) -> El {
             .cursor(Cursor::Pointer)
             .label("Song details")
             .help("Song details (I)")
-            .on_press_tx(move |s: &mut App, tx| s.show_details(i, tx))
+            .on_press(move |s: &mut App, tx: &mut Tx| s.show_details(i, tx))
             .child(icon(&icons::INFO, 16.0).color(p.tx3))
     });
     let left = row().w(300.0).shrink().gap(12.0).center_y().child(cover).child(info).children(details);
@@ -81,20 +81,20 @@ pub(super) fn now_playing(s: &App, p: &Palette) -> El {
         .cursor(Cursor::Pointer)
         .label(if s.playing { "Pause" } else { "Play" })
         .help("Play/Pause (Space)")
-        .on_press_tx(|s: &mut App, tx| s.toggle(tx))
+        .on_press(|s: &mut App, tx: &mut Tx| s.toggle(tx))
         .child(icon(if s.playing { &icons::PAUSE } else { &icons::PLAY }, 18.0).color(p.on_accent));
     let controls = row()
         .gap(14.0)
         .center_y()
         .child(shuffle)
-        .child(icon_button("prev", &icons::PREV, "Previous (Ctrl+←)", p).on_press_tx(|s: &mut App, tx| s.prev(tx)))
+        .child(icon_button("prev", &icons::PREV, "Previous (Ctrl+←)", p).on_press(|s: &mut App, tx: &mut Tx| s.prev(tx)))
         .child(play)
-        .child(icon_button("next", &icons::NEXT, "Next (Ctrl+→)", p).on_press_tx(|s: &mut App, tx| s.next(tx)))
+        .child(icon_button("next", &icons::NEXT, "Next (Ctrl+→)", p).on_press(|s: &mut App, tx: &mut Tx| s.next(tx)))
         .child(repeat);
     let center = col().grow(1.0).shrink().min_w(260.0).max_w(560.0).gap(6.0).items_center().child(controls).child(seek_bar(s, p));
 
     let volume_icon = if s.muted || s.volume == 0.0 { &icons::MUTED } else { &icons::VOLUME };
-    let queue = toggle_icon("queue", &icons::QUEUE, s.queue_shown, "Queue (Q)", p).on_press_tx(|s: &mut App, tx| s.toggle_queue(tx));
+    let queue = toggle_icon("queue", &icons::QUEUE, s.queue_shown, "Queue (Q)", p).on_press(|s: &mut App, tx: &mut Tx| s.toggle_queue(tx));
     let right = row()
         .w(300.0)
         .shrink()
