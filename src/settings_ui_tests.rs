@@ -266,6 +266,30 @@ fn the_peri_theme_is_chosen_drawn_and_saved_under_its_existing_id() {
 }
 
 #[test]
+fn leftovers_draws_both_modes_and_survives_reopening() {
+    let f = Fixture::new("theme-leftovers");
+    let mut rt = appearance_runtime(&f.prefs(), false);
+    let option = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("leftovers")).unwrap();
+    assert_eq!(option.label.as_deref(), Some("Leftovers"));
+    click(&mut rt, "leftovers");
+    for (mode, dark) in [("light", false), ("dark", true)] {
+        click(&mut rt, mode);
+        assert_eq!(rt.state.theme, Theme::Leftovers);
+        let p = Theme::Leftovers.palette(dark);
+        assert_eq!(title_colour(&rt), p.tx.hex());
+        let elements = rt.elements();
+        for (key, fill) in [("zoom-frame", p.bg), ("now-playing", p.bg2)] {
+            assert_eq!(elements.iter().find(|e| e.key.as_deref() == Some(key)).unwrap().fill, fill);
+        }
+    }
+    let reopened = appearance_runtime(&f.prefs(), false);
+    assert_eq!(reopened.state.theme, Theme::Leftovers);
+    assert_eq!(reopened.state.appearance, Appearance::Dark);
+    assert_eq!(title_colour(&reopened), palette_text(Theme::Leftovers, true));
+    assert!(reopened.state.error.is_none(), "{:?}", reopened.state.error);
+}
+
+#[test]
 fn an_unreadable_appearance_shows_an_error_and_falls_back_to_system() {
     let f = Fixture::new("appearance-bad");
     std::fs::write(f.prefs(), r#"{"appearance": "sepia"}"#).unwrap();

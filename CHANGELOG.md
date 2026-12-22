@@ -10,6 +10,7 @@ only version source; a release tag is that version exactly (`0.1.0`, no `v`).
 
 ### Added
 
+- **Leftovers**, a teal and magenta theme with light and dark palettes.
 - Album properties: new libraries start with two removable Lists, Tags and Mood. Add your own
   Text, List, Number, Date, Time, Date & time or Notes properties, all edited in place on the album page.
   Click a name to change that row to another property, values included. Reuse suggested values, show them as track columns or filter,

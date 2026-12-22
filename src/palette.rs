@@ -149,6 +149,52 @@ impl Palette {
             }
         }
     }
+
+    /// The Leftovers Ladder scales: n-3 for the page, n-2 for raised surfaces,
+    /// teal for primary actions and magenta for selections.
+    fn leftovers(dark: bool) -> Palette {
+        if dark {
+            let bg = rgb(0x242627);
+            let accent = rgb(0x55e1d1);
+            let selected = rgb(0xfface6);
+            Palette {
+                dark,
+                bg,
+                bg2: rgb(0x38585b),
+                ui: rgb(0x60797c),
+                ui2: rgb(0x87a0a2),
+                ui3: rgb(0x19948a),
+                tx: rgb(0xe2fcfe),
+                tx2: rgb(0xb4cccf),
+                tx3: rgb(0x87a0a2).mix(rgb(0xb4cccf), 0.2),
+                red: rgb(0xffaaa2),
+                accent,
+                on_accent: bg,
+                selected,
+                tabs: [rgb(0x24c8b7), accent, selected],
+            }
+        } else {
+            let bg = rgb(0xfffaf6);
+            let accent = rgb(0x005c57);
+            let selected = rgb(0x8d136e);
+            Palette {
+                dark,
+                bg,
+                bg2: rgb(0xafbfc0),
+                ui: rgb(0x859495),
+                ui2: rgb(0x606e6f),
+                ui3: rgb(0x15998e),
+                tx: rgb(0x252f30),
+                tx2: rgb(0x404d4e),
+                tx3: rgb(0x606e6f).mix(rgb(0x404d4e), 0.2),
+                red: rgb(0x861c17),
+                accent,
+                on_accent: bg,
+                selected,
+                tabs: [rgb(0x00786f), accent, selected],
+            }
+        }
+    }
 }
 
 /// A named colour theme, with a light and a dark palette.
@@ -159,16 +205,18 @@ pub enum Theme {
     Bolis,
     // Keep the saved `peridot` value even though Settings now shows “Peri.”.
     Peridot,
+    Leftovers,
 }
 
 impl Theme {
-    pub const ALL: [Theme; 2] = [Theme::Bolis, Theme::Peridot];
+    pub const ALL: [Theme; 3] = [Theme::Bolis, Theme::Peridot, Theme::Leftovers];
 
     /// The value saved in the preferences.
     pub fn id(self) -> &'static str {
         match self {
             Theme::Bolis => "bolis",
             Theme::Peridot => "peridot",
+            Theme::Leftovers => "leftovers",
         }
     }
 
@@ -176,6 +224,7 @@ impl Theme {
         match self {
             Theme::Bolis => "Bolis",
             Theme::Peridot => "Peri.",
+            Theme::Leftovers => "Leftovers",
         }
     }
 
@@ -183,6 +232,7 @@ impl Theme {
         match self {
             Theme::Bolis => Palette::bolis(dark),
             Theme::Peridot => Palette::peri(dark),
+            Theme::Leftovers => Palette::leftovers(dark),
         }
     }
 }
@@ -283,6 +333,23 @@ mod tests {
     }
 
     #[test]
+    fn leftovers_uses_the_ladder_surfaces_and_both_accents() {
+        let light = Theme::Leftovers.palette(false);
+        assert_eq!(
+            [light.bg.hex(), light.bg2.hex(), light.accent.hex(), light.selected.hex()],
+            ["#fffaf6ff", "#afbfc0ff", "#005c57ff", "#8d136eff"],
+        );
+        let dark = Theme::Leftovers.palette(true);
+        assert_eq!(
+            [dark.bg.hex(), dark.bg2.hex(), dark.accent.hex(), dark.selected.hex()],
+            ["#242627ff", "#38585bff", "#55e1d1ff", "#fface6ff"],
+        );
+        for p in [light, dark] {
+            assert!(contrast(p.tx3, p.bg2) >= 3.0, "muted text on the player bar");
+        }
+    }
+
+    #[test]
     fn appearance_picks_the_mode() {
         assert!(!Appearance::Light.dark(true));
         assert!(Appearance::Dark.dark(false));
@@ -301,6 +368,8 @@ mod tests {
         assert_eq!(serde_json::from_str::<Theme>("\"bolis\"").unwrap(), Theme::Bolis);
         assert_eq!(serde_json::to_string(&Theme::Peridot).unwrap(), "\"peridot\"");
         assert_eq!(serde_json::from_str::<Theme>("\"peridot\"").unwrap(), Theme::Peridot);
+        assert_eq!(serde_json::to_string(&Theme::Leftovers).unwrap(), "\"leftovers\"");
+        assert_eq!(serde_json::from_str::<Theme>("\"leftovers\"").unwrap(), Theme::Leftovers);
         assert!(serde_json::from_str::<Appearance>("\"sepia\"").is_err());
     }
 }
