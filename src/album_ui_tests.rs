@@ -3,6 +3,7 @@
 use rune::{Env, Key, KeyEvent, Mods, Runtime};
 
 use crate::app::{App, Output, Page, album_key};
+use crate::palette::{Appearance, Theme};
 use crate::query::filter::{Condition, Node, Operator};
 use crate::query::property::{Mode, Property};
 use crate::query::store::Store;
@@ -104,6 +105,30 @@ fn clicking_a_card_opens_the_album_page_and_escape_goes_back() {
     click(&mut rt, &album_key(a, None));
     click(&mut rt, "back");
     assert_eq!(rt.state.page, Page::Library);
+}
+
+#[test]
+fn album_genres_use_the_list_value_tint_in_both_appearances() {
+    let mut rt = runtime();
+    click(&mut rt, "mode/albums");
+    let a = album(&rt, "Day of Radiance");
+    click(&mut rt, &album_key(a, None));
+    for (appearance, dark) in [(Appearance::Light, false), (Appearance::Dark, true)] {
+        rt.update(|s, _| {
+            s.set_theme(Theme::Peridot);
+            s.set_appearance(appearance);
+        });
+        settle(&mut rt);
+        let (fill, ink) = Theme::Peridot.palette(dark).list_chip();
+        let elements = rt.elements();
+        for (i, genre) in ["Ambient", "New Age"].into_iter().enumerate() {
+            let key = format!("page-genre{i}");
+            let (index, pill) = elements.iter().enumerate().find(|(_, e)| e.key.as_deref() == Some(&key)).unwrap();
+            assert_eq!(pill.fill, fill);
+            let label = elements.iter().find(|e| e.parent == Some(index) && e.text.as_deref() == Some(genre)).unwrap();
+            assert_eq!(label.text_color, Some(ink));
+        }
+    }
 }
 
 /// The songs the queue holds, by title, in play order.

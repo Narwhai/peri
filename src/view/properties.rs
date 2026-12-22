@@ -502,6 +502,7 @@ fn text_field(editor: &PropertyEditor, placeholder: &'static str, trailing: Opti
 /// A list's items, the same whether its cell is open or not. The × removes one; the rest of an
 /// item belongs to the cell.
 fn chips(a: usize, f: Field, values: &[String], p: &Palette) -> El {
+    let (fill, ink) = p.list_chip();
     row().gap(4.0).flex_wrap().children(values.iter().enumerate().map(|(i, value)| {
         let label = format!("Remove {value}");
         let removed = value.clone();
@@ -518,7 +519,7 @@ fn chips(a: usize, f: Field, values: &[String], p: &Palette) -> El {
             .label(label.clone())
             .help(label)
             .on_press(move |s: &mut App| s.remove_list_item(a, f, &removed))
-            .child(icon(&rune_kit::glyphs::CLOSE, 9.0).color(p.selected));
+            .child(icon(&rune_kit::glyphs::CLOSE, 9.0).color(ink));
         row()
             .pl(7.0)
             .pr(3.0)
@@ -528,9 +529,9 @@ fn chips(a: usize, f: Field, values: &[String], p: &Palette) -> El {
             .center_y()
             .shrink()
             .min_w(0.0)
-            .fill(p.selected.alpha(0.14))
+            .fill(fill)
             .preserve_focus_on_press(true)
-            .child(text(value.clone()).key(format!("fact-property-{}-{i}", f.id)).font(SMALL).color(p.selected).wrap().shrink())
+            .child(text(value.clone()).key(format!("fact-property-{}-{i}", f.id)).font(SMALL).color(ink).wrap().shrink())
             .child(remove)
     }))
 }

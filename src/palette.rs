@@ -63,6 +63,13 @@ impl Palette {
         (rgb(base).alpha(if self.dark { 0.22 } else { 0.18 }), rgb(if self.dark { dark } else { light }))
     }
 
+    /// A list value's chip colours: (fill, text), shared by album genres and custom Lists.
+    pub fn list_chip(&self) -> (Color, Color) {
+        // Lift the dark-mode label so it stays readable over the tinted fill.
+        let ink = if self.dark { self.selected.mix(Color::WHITE, 0.14) } else { self.selected };
+        (self.selected.alpha(0.14), ink)
+    }
+
     /// The Bolis theme's palette in one mode: the Tone palette from `gray-color-scheme/color-palette.json`.
     fn bolis(dark: bool) -> Palette {
         if dark {
@@ -102,43 +109,43 @@ impl Palette {
         }
     }
 
-    /// The Peridot theme's palette in one mode: the Ladder palette from `color-schemes/peridot-palette.css`
-    /// (seeded from #93a043). Neutrals `n-3…n2` give the surfaces, strokes and text, the `v-3…v2` steps the accent.
-    /// Ladder has no red or extra hues, so `red` is a hand-picked one that reads on both backgrounds.
-    fn peridot(dark: bool) -> Palette {
+    /// Peri. pairs warm off-white or charcoal surfaces with the original Ladder peridot accents (seeded from #93a043).
+    fn peri(dark: bool) -> Palette {
         if dark {
+            let bg = rgb(0x111110);
             Palette {
                 dark,
-                bg: rgb(0x101107),        // n-3
-                bg2: rgb(0x1c1e13),       // n-2
-                ui: rgb(0x414337),        // n-1
-                ui2: rgb(0x616457),       // n
-                ui3: rgb(0x4a5204),       // v-2
-                tx: rgb(0xa8ab9d),        // n2
-                tx2: rgb(0x85877a),       // n1
-                tx3: rgb(0x616457),       // n
+                bg,
+                bg2: rgb(0x1d1d1c),
+                ui: rgb(0x424241),
+                ui2: rgb(0x636362),
+                ui3: rgb(0x4a5204),
+                tx: rgb(0xaaaaa8),
+                tx2: rgb(0x878786),
+                tx3: rgb(0x636362),
                 red: rgb(0xf0695d),
-                accent: rgb(0x889601),    // v
-                on_accent: rgb(0x101107), // n-3
-                selected: rgb(0x98a71e),  // v1
-                tabs: [rgb(0x889601); 3], // v
+                accent: rgb(0x889601),
+                on_accent: bg,
+                selected: rgb(0x98a71e),
+                tabs: [rgb(0x889601); 3],
             }
         } else {
+            let bg = rgb(0xf7f3eb);
             Palette {
                 dark,
-                bg: rgb(0xf2f5e7),        // n-3
-                bg2: rgb(0xe5e8d9),       // n-2
-                ui: rgb(0xb3b6a7),        // n-1
-                ui2: rgb(0x898b7e),       // n
-                ui3: rgb(0xa2b147),       // v-2
-                tx: rgb(0x484b3e),        // n2
-                tx2: rgb(0x65675a),       // n1
-                tx3: rgb(0x898b7e),       // n
+                bg,
+                bg2: rgb(0xebe6dd),
+                ui: rgb(0xb5b5b3),
+                ui2: rgb(0x8a8a88),
+                ui3: rgb(0xa2b147),
+                tx: rgb(0x484847),
+                tx2: rgb(0x646463),
+                tx3: rgb(0x898987),
                 red: rgb(0xb3261e),
-                accent: rgb(0x5f6909),    // v
-                on_accent: rgb(0xf2f5e7), // n-3
-                selected: rgb(0x515a06),  // v1
-                tabs: [rgb(0x5f6909); 3], // v
+                accent: rgb(0x5f6909),
+                on_accent: bg,
+                selected: rgb(0x515a06),
+                tabs: [rgb(0x5f6909); 3],
             }
         }
     }
@@ -150,6 +157,7 @@ impl Palette {
 pub enum Theme {
     #[default]
     Bolis,
+    // Keep the saved `peridot` value even though Settings now shows “Peri.”.
     Peridot,
 }
 
@@ -167,14 +175,14 @@ impl Theme {
     pub fn name(self) -> &'static str {
         match self {
             Theme::Bolis => "Bolis",
-            Theme::Peridot => "Peridot",
+            Theme::Peridot => "Peri.",
         }
     }
 
     pub fn palette(self, dark: bool) -> Palette {
         match self {
             Theme::Bolis => Palette::bolis(dark),
-            Theme::Peridot => Palette::peridot(dark),
+            Theme::Peridot => Palette::peri(dark),
         }
     }
 }
@@ -239,8 +247,6 @@ mod tests {
         assert_eq!(rgb(0x3d85f3).hex(), "#3d85f3ff");
         assert_eq!(Theme::Bolis.palette(false).bg.hex(), "#edeeefff");
         assert_eq!(Theme::Bolis.palette(true).bg.hex(), "#0b0b0cff");
-        assert_eq!(Theme::Peridot.palette(false).bg.hex(), "#f2f5e7ff");
-        assert_eq!(Theme::Peridot.palette(true).bg.hex(), "#101107ff");
     }
 
     #[test]
@@ -258,6 +264,8 @@ mod tests {
                 assert!(contrast(p.tx, p.bg2) >= 7.0, "{label}: tx on bg2");
                 assert!(contrast(p.tx2, p.bg2) >= 4.5, "{label}: tx2 on bg2");
                 assert!(contrast(p.selected, p.bg) >= 4.5, "{label}: selected on bg");
+                let (chip_fill, chip_ink) = p.list_chip();
+                assert!(contrast(chip_ink, p.bg.mix(chip_fill, chip_fill.a)) >= 4.5, "{label}: list chip label");
                 assert!(contrast(p.accent, p.bg) >= 3.0, "{label}: accent on bg");
                 for (i, tab) in p.tabs.iter().enumerate() {
                     assert!(contrast(*tab, p.bg) >= 3.0, "{label}: tab {i} on bg");
@@ -267,12 +275,11 @@ mod tests {
     }
 
     #[test]
-    fn peridot_uses_the_ladder_palette() {
-        // Ladder's n-3 (bg), n2 (tx) and v (accent) steps, light then dark.
+    fn peri_has_neutral_surfaces_and_keeps_the_peridot_accents() {
         let light = Theme::Peridot.palette(false);
-        assert_eq!([light.bg.hex(), light.tx.hex(), light.accent.hex()], ["#f2f5e7ff", "#484b3eff", "#5f6909ff"]);
+        assert_eq!([light.bg.hex(), light.bg2.hex(), light.accent.hex()], ["#f7f3ebff", "#ebe6ddff", "#5f6909ff"]);
         let dark = Theme::Peridot.palette(true);
-        assert_eq!([dark.bg.hex(), dark.tx.hex(), dark.accent.hex()], ["#101107ff", "#a8ab9dff", "#889601ff"]);
+        assert_eq!([dark.bg.hex(), dark.bg2.hex(), dark.accent.hex()], ["#111110ff", "#1d1d1cff", "#889601ff"]);
     }
 
     #[test]

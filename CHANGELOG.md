@@ -25,6 +25,8 @@ only version source; a release tag is that version exactly (`0.1.0`, no `v`).
 
 ### Changed
 
+- The Peridot theme is now **Peri.**, with warm off-white in light mode, charcoal in dark mode, and the same green accents.
+- Album genre pills use the same accent tint as List property values.
 - Play on an album (a card's play button, Play album, the album page's Play and its tracks)
   queues only that album instead of continuing into the next albums of the view.
   Double-clicking a song on an album list card still continues through the view.

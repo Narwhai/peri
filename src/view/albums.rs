@@ -492,8 +492,9 @@ pub(super) fn back_label(s: &App) -> String {
 /// The album's genres as pills under its meta line.
 // TODO: open a page of the genre's songs on press.
 fn genre_pills(genres: &[String], p: &Palette) -> El {
+    let (fill, ink) = p.list_chip();
     let pill = |(n, genre): (usize, &String)| {
-        row().key(format!("page-genre{n}")).h(PILL_H).px(PILL_PX).radius(PILL_H / 2.0).center_y().fill(p.ui.alpha(0.6)).child(text(genre.clone()).font(SMALL).color(p.tx2))
+        row().key(format!("page-genre{n}")).h(PILL_H).px(PILL_PX).radius(PILL_H / 2.0).center_y().fill(fill).child(text(genre.clone()).font(SMALL).color(ink))
     };
     row().key("page-genres").w_full().gap(PILL_GAP).flex_wrap().children(genres.iter().enumerate().map(pill))
 }

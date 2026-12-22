@@ -249,12 +249,16 @@ fn the_appearance_is_saved_and_reloaded() {
 }
 
 #[test]
-fn the_peridot_theme_is_chosen_drawn_and_saved() {
-    let f = Fixture::new("theme-peridot");
+fn the_peri_theme_is_chosen_drawn_and_saved_under_its_existing_id() {
+    let f = Fixture::new("theme-peri");
     let mut rt = appearance_runtime(&f.prefs(), false);
+    let option = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("peridot")).unwrap();
+    assert_eq!(option.label.as_deref(), Some("Peri."));
     click(&mut rt, "peridot");
     assert_eq!(rt.state.theme, Theme::Peridot);
     assert_eq!(title_colour(&rt), palette_text(Theme::Peridot, false));
+    click(&mut rt, "dark");
+    assert_eq!(title_colour(&rt), palette_text(Theme::Peridot, true));
     assert_eq!(Store::at(f.prefs()).load_theme(), Ok(Theme::Peridot));
     let app = App::new(Output::Silent, Store::at(f.prefs()));
     assert_eq!(app.theme, Theme::Peridot);
