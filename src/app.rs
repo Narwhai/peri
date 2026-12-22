@@ -238,6 +238,9 @@ pub struct App {
     pub properties: crate::properties::Properties,
     pub property_editor: Option<property_editor::PropertyEditor>,
     pub property_manager: Option<property_manager::Manager>,
+    /// Where a property field's last edit goes once its editor has closed: Rune still asks a
+    /// field for its text after the handler that closed it.
+    pub closed_input: TextEdit,
     /// For each track, the index in `albums` of the album it is on; see `album_of`.
     album_index: Vec<Option<usize>>,
     /// Bumped whenever the tracks, albums or relations change; page models are keyed by it.
@@ -503,6 +506,7 @@ impl App {
             properties,
             property_editor: None,
             property_manager: None,
+            closed_input: TextEdit::new(""),
             album_index: Vec::new(),
             data_version: 0,
             pages: Pages::default(),
@@ -598,6 +602,7 @@ impl App {
             listen: None,
             graph,
         };
+        app.reconcile_property_types();
         app.resolve_property_filters(true);
         // A session granted to another API key was dropped: forget it on disk too.
         if stale_session && app.lastfm.session().is_none() {
@@ -2608,6 +2613,8 @@ impl App {
         self.open_select = None;
         self.renaming = None;
         self.reorder = None;
+        // Every way off the album page comes through here.
+        self.property_editor = None;
     }
 
     pub fn toggle_panel(&mut self, panel: Panel) {
@@ -2797,6 +2804,11 @@ pub fn on_key(s: &mut App, ev: &KeyEvent, tx: &mut Tx) -> bool {
         }
         s.graph.selected = None;
         s.graph.find.clear();
+        return true;
+    }
+    // An open property row closes before Escape leaves the page.
+    if ev.key == Key::Escape && s.property_editor.as_ref().is_some_and(|e| e.edit != property_editor::Edit::Idle) {
+        s.property_editor = None;
         return true;
     }
     if ev.key == Key::Escape && !matches!(s.page, Page::Library | Page::Home) {

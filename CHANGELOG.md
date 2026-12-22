@@ -11,11 +11,11 @@ only version source; a release tag is that version exactly (`0.1.0`, no `v`).
 ### Added
 
 - Album properties: new libraries start with two removable Lists, Tags and Mood. Add your own
-  Text, List, Number, Date, Time or Date & time properties. Type in a row to find or create one with
-  Enter or Tab. Reuse suggested values, show them as track columns or filter,
+  Text, List, Number, Date, Time or Date & time properties, all edited in place on the album page.
+  Click a name to change that row to another property, values included. Reuse suggested values, show them as track columns or filter,
   sort and group views by them. Stored locally in SQLite, never in the music files.
-- **Manage properties** in Settings or the album editor shows which albums and views use each
-  value. Add, rename, merge or delete Text and List values across the library. Exact filters
+- **Manage properties**, in Settings or on an album page, shows which albums and views use each
+  value. Rename properties and change their types. Add, rename, merge or delete Text and List values across the library. Exact filters
   follow renames and merges. Replace or clear numbers, dates and times in bulk.
 - The queue panel's header has a Clear button: it empties the queue down to the playing song,
   which keeps playing.

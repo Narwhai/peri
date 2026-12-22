@@ -6,13 +6,12 @@ use super::table;
 use super::*;
 use crate::album::{Album, ReleaseType};
 use crate::credits::{self, Role};
-use crate::app::property_editor::Edit;
 use crate::app::{App, SongMenuTarget, album_key, grid_key};
 use crate::icons;
 use crate::library::Track;
 use crate::palette::Palette;
 use std::collections::HashSet;
-use crate::query::property::{Kind, Property};
+use crate::query::property::Property;
 use crate::query::view::Widths;
 
 pub(super) const CARD_GAP: f32 = 18.0;
@@ -349,7 +348,7 @@ pub(super) fn secondary_button(key: &'static str, glyph: &'static rune::Icon, la
 
 // Album page
 
-pub(super) fn album_page(s: &App, a: usize, p: &Palette, kit: &Kit) -> El {
+pub(super) fn album_page(s: &App, a: usize, p: &Palette, kit: &Kit, layer: &mut Vec<El>) -> El {
     let album = &s.albums()[a];
     let back = row()
         .key("back")
@@ -366,7 +365,7 @@ pub(super) fn album_page(s: &App, a: usize, p: &Palette, kit: &Kit) -> El {
         .on_press_tx(|s: &mut App, tx| s.go_back(tx))
         .child(icon(&icons::BACK, 16.0).color(p.tx2))
         .child(text(back_label(s)).font(TITLE).color(p.tx2));
-    let properties = (!album.unknown).then(|| album_properties(s, a, p, kit));
+    let properties = (!album.unknown).then(|| properties::section(s, a, p, kit, layer));
     let credits = album_credits(album, p);
     let buttons = col()
         .key("page-buttons")
@@ -421,7 +420,7 @@ pub(super) fn album_page(s: &App, a: usize, p: &Palette, kit: &Kit) -> El {
         .grow(1.0)
         .min_h(0.0)
         .scroll(ScrollSpec { stick_bottom: false })
-        .child(page)
+        .child(properties::dismissible(s, page))
 }
 
 /// What Back returns to: the previous page's name, else the view's.
@@ -458,77 +457,6 @@ fn release_line(year: Option<u32>, label: &str, p: &Palette) -> El {
         .color(color)
         .link(Link::new(lead.len()..lead.len() + label.len(), label.to_string()).hover(LinkPaint::new().underline(color)))
         .on_link(|s: &mut App, name, tx| s.show_label(name, tx))
-}
-
-/// Keep the same header and quick-add target even before the album has any values.
-fn album_properties(s: &App, a: usize, p: &Palette, kit: &Kit) -> El {
-    let album = &s.albums()[a];
-    let empty = album.properties.fields().next().is_none();
-    let title = row()
-        .key("page-properties")
-        .center_y()
-        .h(22.0)
-        .radius(4.0)
-        .hover(p.ui.alpha(0.45))
-        .cursor(Cursor::Pointer)
-        .role("button")
-        .focusable(true)
-        .label("Edit album properties")
-        .help("Edit album properties")
-        .on_press_tx(move |s: &mut App, tx| {
-            s.open_properties(a);
-            if empty { properties::start_add(s, tx); }
-        })
-        .child(text("Properties").key("page-properties-title").font(GROUP).color(p.tx));
-    let add = el()
-        .key("page-add-property")
-        .size(22.0, 22.0)
-        .center()
-        .radius(4.0)
-        .hover(p.ui.alpha(0.5))
-        .cursor(Cursor::Pointer)
-        .role("button")
-        .focusable(true)
-        .label("Add property")
-        .help("Add property")
-        .on_press_tx(move |s: &mut App, tx| {
-            s.open_properties(a);
-            properties::start_add(s, tx);
-        })
-        .child(icon(&icons::PLUS, 14.0).color(p.accent));
-    let rename = s.property_editor.as_ref().filter(|e| matches!(e.edit, Edit::PageRename(_)) && e.album == album.id());
-    let header = row().gap(3.0).center_y().child(title).child(add)
-        .children(rename.map(|_| text("Renames across the library").font(SMALL).color(p.tx3).wrap().shrink()));
-    let fields = album.properties.fields().filter(|&f| !album.properties.get(f).is_empty());
-    let rows = fields.map(|field| {
-        let label = properties::name_cell(s, field, Some(a), p, kit);
-        let values = album.properties.get(field);
-        let key = format!("fact-property-{}", field.id);
-        let value = if field.kind == Kind::List {
-            let chips = values.iter().enumerate().map(|(i, v)| {
-                row()
-                    .px(7.0)
-                    .py(2.0)
-                    .radius(4.0)
-                    .fill(p.ui.alpha(0.7))
-                    .shrink()
-                    .min_w(0.0)
-                    .child(text(v.clone()).key(format!("{key}-{i}")).font(SMALL).color(p.tx).wrap().shrink())
-            });
-            row().gap(4.0).flex_wrap().children(chips).key(key)
-        } else {
-            text(values[0].clone()).key(key).font(SMALL).color(p.tx).wrap().py(2.0)
-        };
-        // Align the label to the first line even when chips wrap onto multiple lines.
-        let editing = rename.is_some_and(|e| e.edit == Edit::PageRename(field));
-        fact(label.w(if editing { 132.0 } else { 64.0 }), value)
-    });
-    col()
-        .key("page-property-section")
-        .gap(6.0)
-        .child(header)
-        .children(rows)
-        .children(rename.and_then(|e| e.error.as_ref()).map(|e| text(e.clone()).key("property-error").font(SMALL).color(p.red).wrap()))
 }
 
 fn album_credits(album: &Album, p: &Palette) -> Option<El> {

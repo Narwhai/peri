@@ -485,6 +485,24 @@ fn main() {
             ("album", scene_album_page),
             ("properties", scene_properties),
             ("property-manager", scene_property_manager),
+            ("property-type", |s| {
+                scene_property_manager(s);
+                s.manage_property(s.named_property("Season").unwrap());
+                s.manage(app::property_manager::Action::ChangeType(query::property::Kind::List));
+            }),
+            ("property-swap", |s| {
+                scene_properties(s);
+                let season = s.named_property("Season").unwrap();
+                s.edit_property(app::property_editor::Edit::Name(season));
+            }),
+            ("property-value", |s| {
+                scene_properties(s);
+                let mood = s.named_property("Mood").unwrap();
+                for v in ["Calm", "Soothing"] {
+                    s.properties.add_value(mood, v).unwrap();
+                }
+                s.edit_property(app::property_editor::Edit::Values(mood));
+            }),
             ("property-merge", |s| {
                 scene_property_manager(s);
                 s.confirm_managed_change(1, Some("Favorites".into()));

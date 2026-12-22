@@ -24,6 +24,7 @@ pub(super) fn dialog(s: &App, p: &Palette, kit: &Kit, layer: &mut Vec<El>, heigh
         pane = pane.child(heading(m, field, name, p, kit));
         match m.action {
             Action::DeleteField => pane.child(delete_field(m, name, p)),
+            Action::ChangeType(kind) => pane.child(change_type(m, field, name, kind, p)),
             Action::FieldAlbums => pane.child(scroll("manager-field-usage").child(usage("Albums with", name, &m.albums, p))),
             Action::FieldViews => pane.child(scroll("manager-field-usage").child(usage("Views using", name, &m.uses, p))),
             _ => pane.child(search(m, field, p, kit)).child(values(m, field, p, kit)),
@@ -131,7 +132,7 @@ fn input(m: &Manager, placeholder: &'static str, kit: &Kit) -> El {
         .height(30.0)
         .label(placeholder)
         .placeholder(placeholder)
-        .on_edit(|s: &mut App| &mut s.property_manager.as_mut().expect("editing a property").input)
+        .on_edit(App::managed_input)
         .on_change(|s: &mut App, _| {
             if let Some(m) = &mut s.property_manager {
                 m.error = None;
@@ -180,22 +181,45 @@ fn add_button(key: &'static str, label: &'static str, p: &Palette) -> El {
     button(key, label, p).gap(6.0).px(8.0).child(icon(&icons::PLUS, 15.0).color(p.selected)).child(text(label).font(TITLE).color(p.selected))
 }
 
-fn new_field(m: &Manager, selected: Kind, p: &Palette, kit: &Kit) -> El {
-    let choices = TYPES.into_iter().map(|(id, label, kind)| {
+/// A button per type; `pick` takes the one pressed.
+fn kinds(selected: Kind, p: &Palette, pick: impl Fn(&mut App, &mut Tx, Kind) + Copy + 'static) -> impl Iterator<Item = El> {
+    TYPES.into_iter().map(move |(id, label, kind)| {
         let active = selected == kind;
-        let ink = if active { p.selected } else { p.tx2 };
         button(format!("manager-kind/{id}"), label, p)
             .h(34.0)
             .center()
             .fill(if active { p.selected.alpha(0.14) } else { p.ui.alpha(0.3) })
-            .on_press_tx(move |s: &mut App, tx| {
-                if let Some(m) = &mut s.property_manager {
-                    m.action = Action::NewField(kind);
-                    m.error = None;
-                    tx.focus("manager-input", true);
-                }
-            })
-            .child(text(label).font(TITLE).color(ink))
+            .on_press_tx(move |s: &mut App, tx| pick(s, tx, kind))
+            .child(text(label).font(TITLE).color(if active { p.selected } else { p.tx2 }))
+    })
+}
+
+/// Picks another type and says what it would do before anything changes.
+fn change_type(m: &Manager, field: Field, name: &str, kind: Kind, p: &Palette) -> El {
+    let to = Field { kind, ..field }.type_label();
+    let (title, note, ink) = match &m.plan {
+        _ if kind == field.kind => (format!("“{name}” is {}", field.type_label()), "Choose the type it should be.", p.tx2),
+        Ok(note) => (format!("Change “{name}” from {} to {to}?", field.type_label()), note.as_str(), p.tx2),
+        Err(why) => (format!("Can’t change “{name}” to {to}"), why.as_str(), p.red),
+    };
+    let ready = kind != field.kind && m.plan.is_ok();
+    scroll("manager-type-change")
+        .gap(10.0)
+        .px(4.0)
+        .child(text("Type").font(GROUP).color(p.tx2).mt(4.0))
+        .child(el().equal_columns(3).gap(6.0).children(kinds(kind, p, |s, _, kind| s.manage(Action::ChangeType(kind)))))
+        .child(text(title).font(TITLE).color(p.tx).wrap().mt(4.0))
+        .child(text(note.to_owned()).key("manager-type-note").font(BODY).color(ink).wrap())
+        .child(row().justify_end().gap(6.0).child(cancel(p)).children(ready.then(|| confirm("Change type", false, p))))
+}
+
+fn new_field(m: &Manager, selected: Kind, p: &Palette, kit: &Kit) -> El {
+    let choices = kinds(selected, p, |s, tx, kind| {
+        if let Some(m) = &mut s.property_manager {
+            m.action = Action::NewField(kind);
+            m.error = None;
+            tx.focus("manager-input", true);
+        }
     });
     scroll("manager-create")
         .gap(10.0)
@@ -224,7 +248,17 @@ fn heading(m: &Manager, field: Field, name: &str, p: &Palette, kit: &Kit) -> El 
                 .child(text(name.to_owned()).font(HEADING).color(p.tx).truncate().shrink())
                 .child(icon(&icons::EDIT, 13.0).color(p.tx3)),
         )
-        .child(text(field.type_label()).font(SMALL).color(p.tx2).px(7.0).py(3.0).radius(4.0).fill(p.ui.alpha(0.5)))
+        .child(
+            button("manager-type", format!("Type: {}. Change type", field.type_label()), p)
+                .h(22.0)
+                .px(7.0)
+                .gap(5.0)
+                .fill(p.ui.alpha(0.5))
+                .help("Change type")
+                .on_press(move |s: &mut App| s.manage(Action::ChangeType(field.kind)))
+                .child(text(field.type_label()).font(SMALL).color(p.tx2))
+                .child(icon(&icons::EXPAND, 11.0).color(p.tx3)),
+        )
         .child(el().grow(1.0))
         .child(
             toolbar::small_icon_button("manager-delete-field".into(), &icons::TRASH, "Delete property", p)
@@ -278,7 +312,7 @@ fn search(m: &Manager, field: Field, p: &Palette, kit: &Kit) -> El {
         .placeholder("Search values…")
         .width(None)
         .height(30.0)
-        .on_edit(|s: &mut App| &mut s.property_manager.as_mut().expect("searching properties").search)
+        .on_edit(App::managed_search)
         .on_change(|s: &mut App, tx| {
             s.manage(Action::Idle);
             tx.scroll_to_y("manager-list", 0.0);

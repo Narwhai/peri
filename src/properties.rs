@@ -11,9 +11,12 @@ use serde::{Deserialize, Serialize};
 use crate::album::AlbumId;
 use crate::query::property::{Kind, Property, Value, list, number, text};
 
+mod conversion;
 mod schema;
 #[cfg(test)]
 mod storage_tests;
+
+pub use conversion::Target;
 
 /// Persist the same trimmed Unicode lowercase key for migration, assignments and lookup.
 pub fn comparison_key(value: &str) -> String {
@@ -295,7 +298,7 @@ impl Properties {
         Ok(name)
     }
 
-    /// Create or rename a definition. Its type never changes under a saved query.
+    /// Create or rename a definition. [`Self::change_kind`] changes its type.
     pub fn define(&mut self, existing: Option<Field>, name: &str, kind: Kind) -> Result<Field, Error> {
         let Some(field) = existing else { return self.create(name, kind, None) };
         let name = self.checked_name(existing, name)?;
@@ -619,34 +622,38 @@ mod tests {
     #[test]
     fn deletion_is_blocked_by_assigned_values_and_saved_views() {
         use crate::app::property_editor::Edit;
+        use crate::app::property_manager::Action;
+        let delete = |s: &mut App, field| {
+            s.manage_property(field);
+            s.manage(Action::DeleteField);
+            s.submit_managed();
+            s.property_manager.take().unwrap().error.unwrap_or_default()
+        };
         let mut s = App::new(Output::Silent, Store::memory());
         crate::scene_library(&mut s);
         s.open_properties(1);
         let tags = s.properties.definitions[0].field;
         s.add_property(tags);
         s.change_property("A", false);
-        s.edit_property(Edit::Rename(tags));
-        s.delete_unused_property();
-        assert!(s.property_editor.as_ref().unwrap().error.is_some());
+        assert!(!delete(&mut s, tags).is_empty());
+        s.open_properties(1);
         s.edit_property(Edit::Values(tags));
         s.change_property("A", true);
         s.remove_property(tags);
         s.views.active_mut().filter.children.push(Node::Condition(Condition::new(Property::Custom(tags))));
-        s.edit_property(Edit::Rename(tags));
-        s.delete_unused_property();
-        assert!(s.property_editor.as_ref().unwrap().error.as_ref().unwrap().contains("view"));
+        assert!(delete(&mut s, tags).contains("view"));
         s.views.active_mut().filter.children.clear();
         let p = Property::Custom(tags);
         s.views.active_mut().columns.push(p);
-        s.delete_unused_property();
+        delete(&mut s, tags);
         assert!(s.properties.definitions.iter().any(|d| d.field == tags));
         s.views.active_mut().columns.pop();
         s.views.page_columns.push(p);
-        s.delete_unused_property();
+        delete(&mut s, tags);
         assert!(s.properties.definitions.iter().any(|d| d.field == tags));
         s.views.page_columns.pop();
         s.views.page_widths.insert(p, 120.0);
-        s.delete_unused_property();
+        delete(&mut s, tags);
         assert!(!s.views.page_widths.contains_key(&p));
         assert!(!s.properties.definitions.iter().any(|d| d.field == tags));
         assert_ne!(s.properties.define(None, "Tags", Kind::List).unwrap(), tags);

@@ -34,7 +34,13 @@ pub(super) fn song_menu(s: &App, kit: &Kit, zoom: f32, layer: &mut Vec<El>) {
         }));
     }
     if let SongMenuTarget::Album(a) = target && !s.albums()[a].unknown {
-        menu = menu.separator().item(MenuItem::new("Album properties…").on_select_tx(move |s: &mut App, _| s.open_properties(a)));
+        menu = menu.separator().item(MenuItem::new("Edit properties").on_select_tx(move |s: &mut App, tx: &mut Tx| {
+            s.song_menu = None;
+            s.show_album(a, tx);
+            if s.albums()[a].properties.fields().next().is_none() {
+                super::properties::start(s, tx, a, crate::app::property_editor::Edit::Add);
+            }
+        }));
     }
     menu.on_close(|s: &mut App| s.song_menu = None).build(kit, layer);
 }

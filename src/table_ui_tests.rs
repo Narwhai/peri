@@ -463,12 +463,13 @@ fn personal_columns_follow_album_edits_and_keep_independent_widths() {
         s.change_property("Album of the year", false);
         s.edit_property(Edit::Values(mood));
         s.change_property("Calm", false);
-        s.edit_property(Edit::Rename(mood));
-        s.property_editor.as_mut().unwrap().input = rune::TextEdit::new("Listening mood");
-        s.submit_property();
+        s.manage_property(mood);
+        s.manage(crate::app::property_manager::Action::RenameField);
+        s.property_manager.as_mut().unwrap().input = rune::TextEdit::new("Listening mood");
+        s.submit_managed();
+        s.close_property_manager();
     });
     settle(&mut rt);
-    key(&mut rt, Key::Escape);
     assert!(rt.state.list_fits()[&Property::Custom(tags)] > before);
     for &i in &rt.state.albums()[album].tracks {
         let row = row_key(i, None);

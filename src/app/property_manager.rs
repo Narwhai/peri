@@ -1,9 +1,8 @@
 //! Library-wide property maintenance. Build usage once per selection/change; drawing the
 //! dialog and filtering its rows never touch SQLite or walk the music library.
-use super::property_editor::Edit;
-use super::{AlbumId, App, HashMap, HashSet, Property, TextEdit};
+use super::{AlbumId, App, HashMap, HashSet, Property, TextEdit, Views, Widths};
 use crate::properties::{Field, Properties, comparison_key};
-use crate::query::filter::{Group, Node};
+use crate::query::filter::{Condition, Group, Node, Operator};
 use crate::query::property::Kind;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -12,6 +11,8 @@ pub enum Action {
     NewField(Kind),
     RenameField,
     DeleteField,
+    /// The type picked for the property, which may still be its own.
+    ChangeType(Kind),
     FieldAlbums,
     FieldViews,
     NewValue,
@@ -47,8 +48,8 @@ pub struct Manager {
     pub search: TextEdit,
     pub input: TextEdit,
     pub error: Option<String>,
-    return_to: Option<AlbumId>,
-    draft: Option<(Edit, TextEdit)>,
+    /// What the chosen type change would do, or why it can't be made.
+    pub plan: Result<String, String>,
 }
 
 impl Manager {
@@ -129,22 +130,6 @@ impl App {
             return;
         }
         self.close_panel();
-        let editor = self.property_editor.take();
-        let active = editor.as_ref().and_then(|e| match e.edit {
-            Edit::Values(f) | Edit::Type(f) | Edit::Rename(f) => Some(f),
-            _ => None,
-        });
-        let return_to = editor.as_ref().map(|e| e.album.clone());
-        // Keep unfinished input, not stale suggestions or the old spelling of an assigned label.
-        let draft = editor.and_then(|e| match e.edit {
-            Edit::Add => Some((Edit::Add, e.input)),
-            Edit::Values(f) | Edit::Type(f) => {
-                let values = self.properties.values(&e.album);
-                let original = if f.kind == Kind::List { "" } else { values.get(f).first().map_or("", String::as_str) };
-                (e.input.text != original).then_some((Edit::Values(f), e.input))
-            }
-            _ => None,
-        });
         self.property_manager = Some(Manager {
             field: None,
             rows: Vec::new(),
@@ -156,26 +141,34 @@ impl App {
             search: TextEdit::new(""),
             input: TextEdit::new(""),
             error: None,
-            return_to,
-            draft,
+            plan: Ok(String::new()),
         });
-        if let Some(field) = active.or_else(|| self.properties.definitions.first().map(|d| d.field)) {
+        if let Some(field) = self.properties.definitions.first().map(|d| d.field) {
             self.select_managed_field(field);
         }
     }
 
+    /// The manager opened on one property, from its row in the album's list.
+    pub fn manage_property(&mut self, field: Field) {
+        self.open_property_manager();
+        self.select_managed_field(field);
+    }
+
     pub fn close_property_manager(&mut self) {
-        let Some(m) = self.property_manager.take() else { return };
-        if let Some(id) = m.return_to
-            && let Some(a) = self.albums.iter().position(|a| a.id() == id)
-        {
-            self.open_properties(a);
-            if let Some((edit, input)) = m.draft {
-                self.edit_property(edit);
-                if let Some(e) = &mut self.property_editor {
-                    e.input = input;
-                }
-            }
+        self.property_manager = None;
+    }
+
+    pub fn managed_input(&mut self) -> &mut TextEdit {
+        match &mut self.property_manager {
+            Some(m) => &mut m.input,
+            None => &mut self.closed_input,
+        }
+    }
+
+    pub fn managed_search(&mut self) -> &mut TextEdit {
+        match &mut self.property_manager {
+            Some(m) => &mut m.search,
+            None => &mut self.closed_input,
         }
     }
 
@@ -228,7 +221,12 @@ impl App {
     }
 
     pub fn manage(&mut self, action: Action) {
+        let plan = match (&action, self.property_manager.as_ref().and_then(|m| m.field)) {
+            (&Action::ChangeType(kind), Some(field)) => self.plan_type(field, kind),
+            _ => Ok(String::new()),
+        };
         let Some(m) = &mut self.property_manager else { return };
+        m.plan = plan;
         let text = match action {
             Action::RenameField => m.field.map_or("", |f| self.properties.label(Property::Custom(f))),
             Action::Rename(i) => &m.rows[i].label,
@@ -294,6 +292,10 @@ impl App {
                 }
                 return Ok(());
             }
+            Action::ChangeType(kind) => {
+                self.change_property_type(field, kind)?;
+                return Ok(());
+            }
             Action::NewValue => self.properties.add_value(field, input)?,
             Action::Rename(index) => {
                 let target = field.normalize(input)?;
@@ -352,4 +354,122 @@ impl App {
         }
         Ok(())
     }
+
+    /// Describes a type change for its confirmation.
+    fn plan_type(&self, field: Field, kind: Kind) -> Result<String, String> {
+        if kind == field.kind {
+            return Ok(String::new());
+        }
+        let plan = self.properties.plan_kind(field, kind)?;
+        let blocked = retype_views(&mut self.views.clone(), Field { kind, ..field });
+        if !blocked.is_empty() {
+            let names = blocked.iter().map(|n| format!("“{n}”")).collect::<Vec<_>>().join(", ");
+            return Err(format!("A filter in {names} wouldn’t work with the new type. Change or remove that filter first."));
+        }
+        let mut notes = vec!["Albums keep their values, and saved views keep working.".to_owned()];
+        if let Some((from, to)) = plan.respelled.first() {
+            notes.push(format!("Values are rewritten to match the type, such as “{from}” to “{to}”."));
+        }
+        match plan.dropped.as_slice() {
+            [] => {}
+            [one] => notes.push(format!("The unused value “{one}” will be removed.")),
+            many => notes.push(format!("{} unused values will be removed.", many.len())),
+        }
+        Ok(notes.join(" "))
+    }
+
+    fn change_property_type(&mut self, field: Field, kind: Kind) -> Result<(), Box<dyn std::error::Error>> {
+        if kind == field.kind {
+            self.manage(Action::Idle);
+            return Ok(());
+        }
+        self.plan_type(field, kind)?;
+        // As for renames: views must be writable first. The database has the final say on the
+        // type, so a crash before the second save is repaired by `reconcile_property_types`.
+        self.checkpoint_property_views()?;
+        let field = self.properties.change_kind(field, kind)?;
+        retype_views(&mut self.views, field);
+        self.resolve_property_filters(true);
+        self.save_views();
+        for i in 0..self.albums.len() {
+            self.attach_properties(i);
+        }
+        self.properties_changed();
+        self.select_managed_field(field);
+        Ok(())
+    }
+
+    /// Brings saved views in line with the types in the database.
+    pub(super) fn reconcile_property_types(&mut self) {
+        for d in &self.properties.definitions {
+            retype_views(&mut self.views, d.field);
+        }
+    }
+}
+
+/// Points every reference to the property at its new type. Returns the views with a filter the
+/// type can't express; there the condition is left blank.
+fn retype_views(views: &mut Views, field: Field) -> Vec<String> {
+    let retype = |p: &mut Property| {
+        if matches!(p, Property::Custom(f) if f.id == field.id) {
+            *p = Property::Custom(field);
+        }
+    };
+    let rekey = |widths: &mut Widths| {
+        *widths = std::mem::take(widths)
+            .into_iter()
+            .map(|(mut p, w)| {
+                retype(&mut p);
+                (p, w)
+            })
+            .collect();
+    };
+    views.page_columns.iter_mut().for_each(retype);
+    rekey(&mut views.page_widths);
+    let mut blocked = Vec::new();
+    for view in &mut views.list {
+        view.columns.iter_mut().for_each(retype);
+        view.sorts.iter_mut().for_each(|s| retype(&mut s.property));
+        view.group_by.iter_mut().for_each(|g| retype(&mut g.property));
+        rekey(&mut view.widths);
+        if !retype_filter(&mut view.filter, field) {
+            blocked.push(view.name.clone());
+        }
+    }
+    blocked
+}
+
+fn retype_filter(group: &mut Group, to: Field) -> bool {
+    let mut kept = true;
+    for node in &mut group.children {
+        let c = match node {
+            Node::Group(g) => {
+                kept &= retype_filter(g, to);
+                continue;
+            }
+            Node::Condition(c) => c,
+        };
+        let Property::Custom(from) = c.property else { continue };
+        if from.id != to.id || from.kind == to.kind {
+            continue;
+        }
+        // "Is" on one value and "has" on a list ask the same question.
+        let op = match (c.op, to.kind == Kind::List) {
+            (Operator::Is, true) => Operator::Has,
+            (Operator::IsNot, true) => Operator::HasNot,
+            (Operator::Has, false) => Operator::Is,
+            (Operator::HasNot, false) => Operator::IsNot,
+            (op, _) => op,
+        };
+        let mut next = Condition { property: Property::Custom(to), op, value: c.value.clone(), value_id: c.value_id };
+        if !from.vocabulary() && let Ok(value) = from.normalize(&c.value) {
+            next.value = value;
+        }
+        if !Operator::for_kind(to.kind).contains(&op) || next.is_invalid() {
+            kept = false;
+            next = Condition::new(Property::Custom(to));
+        }
+        *c = next;
+    }
+    kept
 }

@@ -374,3 +374,47 @@ fn unreadable_saved_views_block_destructive_property_edits() {
     assert_eq!(app.named_property("Tags"), Some(tags));
     assert_eq!(std::fs::read_to_string(f.prefs()).unwrap(), prefs);
 }
+
+#[test]
+fn a_type_change_repairs_views_saved_before_it_and_refuses_filters_it_would_break() {
+    use crate::app::property_manager::Action;
+    use crate::properties::Change;
+    use crate::query::filter::{Condition, Node, Operator};
+    use crate::query::property::{Kind, Property};
+    let f = Fixture::new("retyped-property");
+    let mut app = App::new(Output::Silent, Store::at(f.prefs()));
+    crate::scene_library(&mut app);
+    let score = app.properties.define(None, "Score", Kind::Text).unwrap();
+    for (a, value) in [(0, "9.50"), (1, "7")] {
+        app.properties.change(&app.albums()[a].id(), score, Change::Set(value)).unwrap();
+    }
+    let cond = |op, value: &str| Node::Condition(Condition { property: Property::Custom(score), op, value: value.into(), value_id: None });
+    app.views.active_mut().filter.children = vec![cond(Operator::Contains, "9")];
+    app.views.page_columns.push(Property::Custom(score));
+    app.open_property_manager();
+    app.select_managed_field(score);
+    app.manage(Action::ChangeType(Kind::Number));
+    assert!(app.property_manager.as_ref().unwrap().plan.as_ref().unwrap_err().contains("All songs"));
+    app.submit_managed();
+    assert_eq!(app.named_property("Score"), Some(score), "a filter it can't express blocks the change");
+
+    app.views.active_mut().filter.children = vec![cond(Operator::Is, "9.50")];
+    app.manage(Action::ChangeType(Kind::Number));
+    app.submit_managed();
+    let number = app.named_property("Score").unwrap();
+    assert_eq!(number.kind, Kind::Number);
+    assert_eq!(app.filtered.len(), app.albums()[0].tracks.len());
+    let after = app.views.clone();
+    assert_eq!(Store::at(f.prefs()).load(), after);
+
+    // Shut down after SQLite committed, before the views were saved with the new type.
+    let mut stale = after.clone();
+    stale.page_columns = stale.page_columns.iter().map(|&p| if p == Property::Custom(number) { Property::Custom(score) } else { p }).collect();
+    stale.active_mut().filter.children = vec![cond(Operator::Is, "9.50")];
+    Store::at(f.prefs()).save(&stale).unwrap();
+    drop(app);
+    let app = App::new(Output::Silent, Store::at(f.prefs()));
+    assert!(app.views.page_columns.contains(&Property::Custom(number)));
+    let Node::Condition(c) = &app.views.active().filter.children[0] else { panic!() };
+    assert_eq!((c.property, c.op, c.value.as_str()), (Property::Custom(number), Operator::Is, "9.50"));
+}

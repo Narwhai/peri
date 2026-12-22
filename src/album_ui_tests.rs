@@ -352,7 +352,6 @@ fn album_properties_are_editable_above_the_credits_and_list_items_wrap_individua
     assert!(last[0] + last[2] <= divider[0] + divider[2], "chips fit the column: {last:?} {divider:?}");
     assert!(last[1] + last[3] < divider[1] && divider[1] < credits[1]);
     assert!(credits[1] < rect(&rt, "fact-composer")[1]);
-    click(&mut rt, "page-properties");
     assert!(rt.find("property-row-2").is_some());
     assert!(rt.find("add-row").is_none());
 }
