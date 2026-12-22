@@ -11,6 +11,7 @@ pub enum Edit {
     Type(Field),
     Values(Field),
     Rename(Field),
+    PageRename(Field),
     Remove(Field),
 }
 
@@ -95,7 +96,7 @@ impl App {
         editor.choices.clear();
         let values = self.properties.values(&editor.album);
         let initial = match edit {
-            Edit::Rename(field) => self.properties.label(Property::Custom(field)),
+            Edit::Rename(field) | Edit::PageRename(field) => self.properties.label(Property::Custom(field)),
             Edit::Values(field) => {
                 let current = values.get(field);
                 editor.choices = self.properties.choices(field);
@@ -109,7 +110,7 @@ impl App {
         editor.input = TextEdit::new(initial);
         editor.input.anchor = 0;
         editor.input.focus = initial.len();
-        editor.input.focused = matches!(edit, Edit::Rename(_) | Edit::Values(_) | Edit::Add);
+        editor.input.focused = matches!(edit, Edit::Rename(_) | Edit::PageRename(_) | Edit::Values(_) | Edit::Add);
     }
 
     /// The same ordered, filtered list drives the dropdown and keyboard navigation.
@@ -204,14 +205,23 @@ impl App {
                 }
                 return;
             }
-            Edit::Rename(field) => field,
+            Edit::Rename(field) | Edit::PageRename(field) => field,
         };
-        match self.properties.define(Some(field), typed, field.kind) {
-            Err(e) => editor.error = Some(e.to_string()),
-            Ok(_) => {
-                self.edit_property(Edit::Table);
-                self.properties_changed();
+        if typed != self.properties.label(Property::Custom(field)) {
+            if let Err(e) = self.properties.define(Some(field), typed, field.kind) {
+                editor.error = Some(e.to_string());
+                return;
             }
+            self.properties_changed();
+        }
+        self.end_property_rename();
+    }
+
+    pub fn end_property_rename(&mut self) {
+        match self.property_editor.as_ref().map(|e| e.edit) {
+            Some(Edit::PageRename(_)) => self.property_editor = None,
+            Some(Edit::Rename(_)) => self.edit_property(Edit::Table),
+            _ => (),
         }
     }
 

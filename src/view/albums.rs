@@ -6,6 +6,7 @@ use super::table;
 use super::*;
 use crate::album::{Album, ReleaseType};
 use crate::credits::{self, Role};
+use crate::app::property_editor::Edit;
 use crate::app::{App, SongMenuTarget, album_key, grid_key};
 use crate::icons;
 use crate::library::Track;
@@ -348,7 +349,7 @@ pub(super) fn secondary_button(key: &'static str, glyph: &'static rune::Icon, la
 
 // Album page
 
-pub(super) fn album_page(s: &App, a: usize, p: &Palette) -> El {
+pub(super) fn album_page(s: &App, a: usize, p: &Palette, kit: &Kit) -> El {
     let album = &s.albums()[a];
     let back = row()
         .key("back")
@@ -365,26 +366,15 @@ pub(super) fn album_page(s: &App, a: usize, p: &Palette) -> El {
         .on_press_tx(|s: &mut App, tx| s.go_back(tx))
         .child(icon(&icons::BACK, 16.0).color(p.tx2))
         .child(text(back_label(s)).font(TITLE).color(p.tx2));
-    let properties = album_properties(s, a, p);
+    let properties = (!album.unknown).then(|| album_properties(s, a, p, kit));
     let credits = album_credits(album, p);
-    let mut buttons = col()
+    let buttons = col()
         .key("page-buttons")
         .gap(8.0)
         .self_start()
         .items_stretch()
         .child(play_toggle(s, a, p))
         .child(small_tinted_button("page-shuffle", &icons::SHUFFLE, "Shuffle", p).justify_center().on_press_tx(move |s: &mut App, tx| s.shuffle_album(a, tx)));
-    if !album.unknown && properties.is_none() {
-        buttons = buttons.child(
-            small_tinted_button("page-properties", &icons::PLUS, "Add property", p)
-                .justify_center()
-                .focusable(true)
-                .on_press(move |s: &mut App| {
-                    s.open_properties(a);
-                    s.edit_property(crate::app::property_editor::Edit::Add);
-                }),
-        );
-    }
     let mut actions = row().key("page-actions").gap(20.0).items_stretch().child(buttons);
     if properties.is_some() || credits.is_some() {
         let separate = properties.is_some() && credits.is_some();
@@ -470,29 +460,48 @@ fn release_line(year: Option<u32>, label: &str, p: &Palette) -> El {
         .on_link(|s: &mut App, name, tx| s.show_label(name, tx))
 }
 
-/// Only populated values belong in the album summary. The editor keeps empty rows, too.
-fn album_properties(s: &App, a: usize, p: &Palette) -> Option<El> {
+/// Keep the same header and quick-add target even before the album has any values.
+fn album_properties(s: &App, a: usize, p: &Palette, kit: &Kit) -> El {
     let album = &s.albums()[a];
-    let mut fields = album.properties.fields().filter(|&f| !album.properties.get(f).is_empty()).peekable();
-    fields.peek()?;
-    let edit = row()
+    let empty = album.properties.fields().next().is_none();
+    let title = row()
         .key("page-properties")
-        .self_start()
         .center_y()
-        .gap(8.0)
-        .h(20.0)
-        .pr(5.0)
+        .h(22.0)
         .radius(4.0)
         .hover(p.ui.alpha(0.45))
         .cursor(Cursor::Pointer)
         .role("button")
         .focusable(true)
         .label("Edit album properties")
-        .on_press(move |s: &mut App| s.open_properties(a))
-        .child(text("Properties").key("page-properties-title").font(GROUP).color(p.tx))
-        .child(icon(&icons::EDIT, 13.0).color(p.accent));
+        .help("Edit album properties")
+        .on_press_tx(move |s: &mut App, tx| {
+            s.open_properties(a);
+            if empty { properties::start_add(s, tx); }
+        })
+        .child(text("Properties").key("page-properties-title").font(GROUP).color(p.tx));
+    let add = el()
+        .key("page-add-property")
+        .size(22.0, 22.0)
+        .center()
+        .radius(4.0)
+        .hover(p.ui.alpha(0.5))
+        .cursor(Cursor::Pointer)
+        .role("button")
+        .focusable(true)
+        .label("Add property")
+        .help("Add property")
+        .on_press_tx(move |s: &mut App, tx| {
+            s.open_properties(a);
+            properties::start_add(s, tx);
+        })
+        .child(icon(&icons::PLUS, 14.0).color(p.accent));
+    let rename = s.property_editor.as_ref().filter(|e| matches!(e.edit, Edit::PageRename(_)) && e.album == album.id());
+    let header = row().gap(3.0).center_y().child(title).child(add)
+        .children(rename.map(|_| text("Renames across the library").font(SMALL).color(p.tx3).wrap().shrink()));
+    let fields = album.properties.fields().filter(|&f| !album.properties.get(f).is_empty());
     let rows = fields.map(|field| {
-        let label = s.properties.label(Property::Custom(field));
+        let label = properties::name_cell(s, field, Some(a), p, kit);
         let values = album.properties.get(field);
         let key = format!("fact-property-{}", field.id);
         let value = if field.kind == Kind::List {
@@ -511,15 +520,21 @@ fn album_properties(s: &App, a: usize, p: &Palette) -> Option<El> {
             text(values[0].clone()).key(key).font(SMALL).color(p.tx).wrap().py(2.0)
         };
         // Align the label to the first line even when chips wrap onto multiple lines.
-        fact(label, value, 2.0, p)
+        let editing = rename.is_some_and(|e| e.edit == Edit::PageRename(field));
+        fact(label.w(if editing { 132.0 } else { 64.0 }), value)
     });
-    Some(col().key("page-property-section").gap(6.0).child(edit).children(rows))
+    col()
+        .key("page-property-section")
+        .gap(6.0)
+        .child(header)
+        .children(rows)
+        .children(rename.and_then(|e| e.error.as_ref()).map(|e| text(e.clone()).key("property-error").font(SMALL).color(p.red).wrap()))
 }
 
 fn album_credits(album: &Album, p: &Palette) -> Option<El> {
     let credit = |label: &str, people: &[(String, Vec<String>)]| {
         let value = name_list(people, p.tx2).key(format!("fact-{}", label.to_lowercase())).font(SMALL).color(p.tx2).wrap();
-        fact(label, value, 0.0, p)
+        fact(text(label.to_owned()).font(SMALL).color(p.tx3).w(64.0).wrap(), value)
     };
     let mut rows = Vec::new();
     if !album.featured.is_empty() {
@@ -539,11 +554,11 @@ fn album_credits(album: &Album, p: &Palette) -> Option<El> {
     })
 }
 
-fn fact(label: &str, value: El, inset: f32, p: &Palette) -> El {
+fn fact(label: El, value: El) -> El {
     row()
         .gap(10.0)
         .items_start()
-        .child(text(label.to_owned()).font(SMALL).color(p.tx3).w(64.0).pt(inset).wrap())
+        .child(label)
         .child(value.grow(1.0).shrink().min_w(0.0))
 }
 

@@ -684,7 +684,7 @@ fn both_default_properties_can_be_deleted_from_the_picker() {
     settle(&mut rt);
     for id in [1, 2] {
         click(&mut rt, "property-new");
-        click(&mut rt, &format!("property-edit-{id}"));
+        click(&mut rt, &format!("property-manage-{id}"));
         click(&mut rt, "property-delete");
         assert!(!rt.state.properties.definitions.iter().any(|d| d.field.id == id));
     }
@@ -780,4 +780,57 @@ fn property_creation_by_enter_or_tab_and_cancellation_are_inline() {
     let score = rt.state.named_property("Score").unwrap();
     assert_eq!(score.kind, Kind::Number);
     assert_eq!(rt.state.albums()[0].properties.get(score), ["9.5"]);
+}
+
+#[test]
+fn property_names_edit_in_place_on_the_page_and_in_the_table() {
+    let mut rt = runtime();
+    click(&mut rt, "mode/albums");
+    click(&mut rt, "a1");
+    click(&mut rt, "page-add-property");
+    type_text(&mut rt, "Mood");
+    press(&mut rt, Key::Enter);
+    type_text(&mut rt, "Calm");
+    press(&mut rt, Key::Enter);
+    press(&mut rt, Key::Escape);
+    let mood = rt.state.named_property("Mood").unwrap();
+    assert_eq!(rt.state.albums()[1].properties.get(mood), ["Calm"]);
+
+    click(&mut rt, "page-property-name-2");
+    assert!(rt.find("properties-dialog").is_none());
+    type_text(&mut rt, "Feeling");
+    press(&mut rt, Key::Enter);
+    assert_eq!(rt.state.named_property("Feeling"), Some(mood));
+    assert!(rt.state.property_editor.is_none());
+    click(&mut rt, "page-property-name-2");
+    type_text(&mut rt, "Discard");
+    press(&mut rt, Key::Escape);
+    assert_eq!(rt.state.named_property("Feeling"), Some(mood));
+    assert!(rt.find("page-properties").is_some());
+
+    click(&mut rt, "page-properties");
+    click(&mut rt, "property-name-2");
+    assert!(rt.find("property-delete").is_none());
+    assert!(rt.find("property-submit").is_none());
+    type_text(&mut rt, "Tags");
+    press(&mut rt, Key::Enter);
+    assert!(rt.find("property-error").is_some());
+    press(&mut rt, Key::Escape);
+    assert_eq!(rt.state.named_property("Feeling"), Some(mood));
+    click(&mut rt, "property-name-2");
+    type_text(&mut rt, "Atmosphere");
+    press(&mut rt, Key::Tab);
+    assert_eq!(rt.state.named_property("Atmosphere"), Some(mood));
+    type_text(&mut rt, "Warm");
+    press(&mut rt, Key::Enter);
+    assert_eq!(rt.state.albums()[1].properties.get(mood), ["Calm", "Warm"]);
+    click(&mut rt, "property-name-2");
+    type_text(&mut rt, "Mood");
+    click(&mut rt, "property-value-2");
+    assert_eq!(rt.state.named_property("Mood"), Some(mood));
+    press(&mut rt, Key::Escape);
+    click(&mut rt, "page-add-property");
+    assert!(rt.find("add-row").is_some());
+    assert!(rt.find("property-1").is_some());
+    assert!(rt.find("property-2").is_none());
 }

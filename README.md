@@ -96,8 +96,8 @@ On Linux, building needs `libxkbcommon`, `wayland` and `alsa-lib` (PipeWire work
 
 ## Album properties
 
-On an album page, click **+ Add property** to add the first row. Populated properties appear
-above the credits. Click **Properties** or its pencil to edit them. You can also right-click an
+On an album page, click **+** next to **Properties** above the credits to add a row, even on
+an album with no properties yet. Click the heading to edit existing rows, or right-click an
 album card and choose **Album properties…**.
 The table shows only the rows added to this album, in the order you added them. **Add property**
 appends a row with the cursor in **Property**. Type to filter the dropdown. Choose an existing
@@ -121,7 +121,8 @@ when unused. **Season** is an example of a Text property you can add yourself.
 
 - Click a value to edit it. Type to narrow suggestions from that same property on other albums. Click a suggestion or use ↑/↓ and Enter. Press Enter to save your own value. Dates and times stay as entered, without time zone conversion.
 - Clear a single value and press Enter, or click × on a list item. Empty rows stay until you remove them. The trash button removes a row **only from this album**.
-- The pencil renames a property everywhere without breaking views. To delete an unused definition, use the pencil beside it in **Add property**. Types are fixed at creation. Names and list items reserve `/`.
+- Click a property name on the album page or in the table to rename it across the library. Enter or clicking away saves the name; Escape cancels. Tab saves and moves to the value in the table. Values and saved views stay intact.
+- To delete an unused definition, choose **⋯** beside it in the **Add property** dropdown. Types are fixed at creation. Names and list items reserve `/`.
 - In **Library → Columns**, turn on any album property to see its values beside each track. The view search includes visible columns. Each view remembers the order and widths; album and artist pages share a separate set.
 - Use **Filter**, **Sort** or **Group** even when the column is hidden. Try *Season is Winter* and *Mood is Melancholic*, or group by *Tags* to see an album under each tag. Songs inherit these values for queries; you can only edit them on albums.
 
@@ -266,7 +267,7 @@ cargo test                                                   # unit + headless U
 PERI_MUSIC_DIR=~/Music cargo test --release real_library -- --ignored --nocapture
 PERI_MUSIC_FILE=song.flac cargo test --release real_output -- --ignored   # plays muted
 PERI_MUSIC_DIR=~/Music cargo test --release real_library_groups -- --ignored --nocapture
-cargo run -- --snap out.png --scene playing --theme light    # scenes: library playing search error grouped filter views sort albums album-list album properties property-columns artist related link label collab graph home queue queue-pinned
+cargo run -- --snap out.png --scene playing --theme light    # scenes: library playing search error grouped filter views sort albums album-list album properties album-properties property-columns artist related link label collab graph home queue queue-pinned
 ```
 
 Headless runs (`--snap`, `--script`, `--tree`) never open the audio device and keep views in memory.

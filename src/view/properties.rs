@@ -13,6 +13,9 @@ const TYPE: f32 = 86.0;
 
 pub(super) fn dialog(s: &App, p: &Palette, kit: &Kit, layer: &mut Vec<El>, height: f32) {
     let Some(editor) = &s.property_editor else { return };
+    if matches!(editor.edit, Edit::PageRename(_)) {
+        return;
+    }
     let body = match s.albums().iter().find(|a| a.id() == editor.album) {
         Some(album) => table(s, editor, album, p, kit, height),
         None => text("This album is no longer in the library.").font(BODY).color(p.tx2),
@@ -26,9 +29,15 @@ pub(super) fn dialog(s: &App, p: &Palette, kit: &Kit, layer: &mut Vec<El>, heigh
         .build(kit, layer);
 }
 
+pub(super) fn start_add(s: &mut App, tx: &mut Tx) {
+    s.edit_property(Edit::Add);
+    tx.focus("property-input", true);
+    tx.scroll_into_view_in("property-list", "add-row");
+}
+
 fn table(s: &App, editor: &PropertyEditor, album: &Album, p: &Palette, kit: &Kit, height: f32) -> El {
     let mut rows = col().key("property-list").w_full().max_h((height - 180.0).clamp(235.0, 470.0)).scroll(ScrollSpec { stick_bottom: false });
-    if album.properties.fields().next().is_none() && editor.edit != Edit::Add {
+    if album.properties.fields().next().is_none() && !matches!(editor.edit, Edit::Add | Edit::Rename(_)) {
         rows = rows.child(toolbar::hint("No properties on this album yet.", p));
     } else {
         rows = rows.child(
@@ -49,32 +58,32 @@ fn table(s: &App, editor: &PropertyEditor, album: &Album, p: &Palette, kit: &Kit
     }
     rows = match editor.edit {
         Edit::Add => rows.child(add_row(s, editor, p, kit)),
-        Edit::Rename(_) => rows.child(
-            col()
-                .gap(6.0)
-                .py(8.0)
-                .child(toolbar::hint("Rename this property across the library", p))
-                .child(input(editor, "Property name", "Rename", kit, p))
+        // An unassigned definition can be managed in the draft row without adding it to the album.
+        Edit::Rename(f) if !album.properties.fields().any(|field| field == f) => rows.child(
+            row()
+                .key("add-row")
+                .gap(10.0)
+                .px(8.0)
+                .py(5.0)
+                .center_y()
+                .child(row().w(NAME).child(rename_input(editor, true, kit)))
+                .child(text(f.type_label()).font(SMALL).color(p.tx3).w(TYPE))
                 .child(
-                    row()
-                        .gap(8.0)
-                        .child(
-                            toolbar::menu_row("property-delete", &icons::TRASH, "Delete unused property", p)
-                                .on_press(|s: &mut App| s.delete_unused_property()),
-                        )
-                        .child(cancel(p)),
-                ),
+                    toolbar::menu_row("property-delete", &icons::TRASH, "Delete unused property", p)
+                        .on_press(|s: &mut App| s.delete_unused_property()),
+                )
+                .child(cancel(p)),
         ),
-        _ => rows.child(toolbar::menu_row("property-new", &icons::PLUS, "Add property", p).mt(6.0).on_press_tx(|s: &mut App, tx| {
-            s.edit_property(Edit::Add);
-            tx.focus("property-input", true);
-            tx.scroll_into_view_in("property-list", "add-row");
-        })),
+        _ => rows.child(toolbar::menu_row("property-new", &icons::PLUS, "Add property", p).mt(6.0).on_press_tx(start_add)),
     };
     col()
         .gap(8.0)
         .w_full()
-        .child(text(format!("{}  ·  {}", album.title, album.artist_name())).font(TITLE).color(p.tx2).truncate())
+        .child(if matches!(editor.edit, Edit::Rename(_)) {
+            text("Renames across the library").font(TITLE).color(p.tx2)
+        } else {
+            text(format!("{}  ·  {}", album.title, album.artist_name())).font(TITLE).color(p.tx2).truncate()
+        })
         .child(rows)
         .children(match editor.edit {
             Edit::Add if editor.error.is_none() => name_menu(s, editor, p, kit),
@@ -97,23 +106,92 @@ fn cancel(p: &Palette) -> El {
         .on_press(|s: &mut App| s.edit_property(Edit::Table))
 }
 
+/// On the album page the label itself edits in place; the dialog uses the same interaction in its Property column.
+pub(super) fn name_cell(s: &App, field: Field, page: Option<usize>, p: &Palette, kit: &Kit) -> El {
+    let edit = if page.is_some() { Edit::PageRename(field) } else { Edit::Rename(field) };
+    if let Some(e) = &s.property_editor
+        && e.edit == edit
+        && page.is_none_or(|a| s.albums()[a].id() == e.album)
+    {
+        return row().child(rename_input(e, false, kit));
+    }
+    let name = s.properties.label(Property::Custom(field));
+    let label = text(name.to_owned());
+    let label = if page.is_some() { label.font(SMALL).color(p.tx3).pt(2.0).wrap() } else { label.font(TITLE).color(p.tx).truncate() };
+    let cell = if page.is_some() {
+        row().key(format!("page-property-name-{}", field.id)).min_h(19.0)
+    } else {
+        row().key(format!("property-name-{}", field.id)).center_y().min_h(28.0)
+    };
+    cell.radius(4.0)
+        .hover(p.ui.alpha(0.45))
+        .cursor(Cursor::Text)
+        .role("button")
+        .focusable(true)
+        .label(format!("Rename {name} across the library"))
+        .help("Rename across the library")
+        .on_press_tx(move |s: &mut App, tx| {
+            if let Some(a) = page {
+                s.open_properties(a);
+            }
+            s.edit_property(edit);
+            tx.focus("property-input", true);
+            tx.scroll_into_view("property-input");
+        })
+        .child(label.shrink())
+}
+
+fn rename_input(editor: &PropertyEditor, managing: bool, kit: &Kit) -> El {
+    let edit = editor.edit;
+    let page = matches!(edit, Edit::PageRename(_));
+    let mut input = TextInput::new(&editor.input)
+        .label("Rename across the library")
+        .width(None)
+        .on_edit(|s: &mut App| &mut s.property_editor.as_mut().expect("renaming property").input)
+        .on_change(|s: &mut App, _| {
+            if let Some(e) = &mut s.property_editor {
+                e.error = None;
+            }
+        })
+        .on_key(move |s: &mut App, ev, tx| {
+            if s.property_editor.as_ref().is_none_or(|e| e.input.preedit().is_some()) {
+                return false;
+            }
+            match ev.key {
+                Key::Escape => s.end_property_rename(),
+                Key::Tab if !ev.mods.shift => {
+                    s.submit_property();
+                    if let Edit::Rename(field) = edit
+                        && !managing
+                        && s.property_editor.as_ref().is_some_and(|e| e.edit == Edit::Table)
+                    {
+                        s.edit_property(Edit::Values(field));
+                        tx.focus("property-input", true);
+                    }
+                }
+                _ => return false,
+            }
+            true
+        })
+        .on_submit(|s: &mut App, _| s.submit_property());
+    if !managing {
+        input = input.on_blur(move |s: &mut App, _| {
+            if s.property_editor.as_ref().is_some_and(|e| e.edit == edit) {
+                s.submit_property();
+            }
+        });
+    }
+    if page {
+        input = input.text_style(SMALL).height(19.0);
+    }
+    input.build(kit).key("property-input").grow(1.0).shrink()
+}
+
 fn property_row(s: &App, editor: &PropertyEditor, album: &Album, f: Field, p: &Palette, kit: &Kit) -> El {
     let active = editor.edit == Edit::Values(f);
     let values = album.properties.get(f);
     let name = s.properties.label(Property::Custom(f));
-    let rename = move |s: &mut App, tx: &mut rune::Tx| {
-        s.edit_property(Edit::Rename(f));
-        tx.scroll_into_view_in("property-list", "property-delete");
-    };
-    let title = row()
-        .w(NAME)
-        .gap(4.0)
-        .center_y()
-        .cursor(Cursor::Pointer)
-        .help("Rename property")
-        .on_press_tx(rename)
-        .child(text(name.to_owned()).font(TITLE).color(p.tx).shrink().truncate())
-        .child(icon(&icons::EDIT, 12.0).color(p.tx3));
+    let title = name_cell(s, f, None, p, kit).w(NAME);
     let mut cell = col().gap(6.0).grow(1.0).shrink();
     if active {
         if f.kind == Kind::List && !values.is_empty() {
@@ -290,12 +368,27 @@ fn name_menu(s: &App, editor: &PropertyEditor, p: &Palette, kit: &Kit) -> Option
                 tx.focus("property-input", true);
                 tx.scroll_into_view_in("property-list", "property-input");
             });
-        rows = rows.child(row().gap(4.0).center_y().child(add).child(
-            toolbar::small_icon_button(format!("property-edit-{}", f.id), &icons::EDIT, "Manage property", p).on_press_tx(move |s: &mut App, tx| {
-                s.edit_property(Edit::Rename(f));
-                tx.scroll_into_view_in("property-list", "property-delete");
-            }),
-        ));
+        rows = rows.child(
+            row().gap(4.0).center_y().child(add).child(
+                row()
+                    .key(format!("property-manage-{}", f.id))
+                    .size(24.0, 24.0)
+                    .center()
+                    .radius(4.0)
+                    .hover(p.ui.alpha(0.6))
+                    .cursor(Cursor::Pointer)
+                    .role("button")
+                    .focusable(true)
+                    .label(format!("Manage {}", d.name))
+                    .help("Rename or delete property")
+                    .on_press_tx(move |s: &mut App, tx| {
+                        s.edit_property(Edit::Rename(f));
+                        tx.focus("property-input", true);
+                        tx.scroll_into_view_in("property-list", "add-row");
+                    })
+                    .child(text("⋯").font(HEADING).color(p.tx2)),
+            ),
+        );
     }
     Some(menu(rows, "property-input", 264.0, kit))
 }

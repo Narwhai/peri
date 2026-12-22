@@ -327,9 +327,10 @@ fn an_album_pages_buttons_stack_under_its_genres_with_the_credits_past_a_divider
 #[test]
 fn album_properties_are_editable_above_the_credits_and_list_items_wrap_individually() {
     let mut rt = album_page_runtime("Get Up");
-    assert!(rt.find("page-properties-title").is_none());
-    assert!(rt.find("page-section-divider").is_none());
-    click(&mut rt, "page-properties");
+    let empty_title = rect(&rt, "page-properties-title");
+    assert!(empty_title[1] < rect(&rt, "page-credits-title")[1]);
+    assert!(rect(&rt, "page-add-property")[0] > empty_title[0] + empty_title[2]);
+    click(&mut rt, "page-add-property");
     assert!(rt.find("add-row").is_some());
     rt.update(|s, _| {
         s.add_property(s.named_property("Mood").unwrap());
@@ -341,6 +342,7 @@ fn album_properties_are_editable_above_the_credits_and_list_items_wrap_individua
     });
     settle(&mut rt);
     let title = rect(&rt, "page-properties-title");
+    assert_eq!(empty_title, title, "adding properties leaves the header in place");
     let first = rect(&rt, "fact-property-2-0");
     let last = rect(&rt, "fact-property-2-4");
     let divider = rect(&rt, "page-section-divider");
@@ -356,10 +358,13 @@ fn album_properties_are_editable_above_the_credits_and_list_items_wrap_individua
 }
 
 #[test]
-fn an_album_page_without_credits_shows_its_buttons_without_a_divider() {
+fn an_album_page_without_credits_still_has_a_properties_header_and_quick_add() {
     let rt = album_page_runtime("Spaces");
     assert!(rt.find("page-play").is_some());
-    assert!(rt.find("page-divider").is_none(), "no divider with nothing past it");
+    assert_eq!(text_of(&rt, "page-properties-title"), "Properties");
+    assert!(rt.find("page-add-property").is_some());
+    assert!(rt.find("page-section-divider").is_none());
+    assert!(rt.find("page-credits-title").is_none());
 }
 
 /// Get Up credited like the real EP: two long name lists and four more roles.
