@@ -188,14 +188,16 @@ fn the_views_menu_plays_a_view_without_opening_it() {
 #[test]
 fn a_narrow_window_shows_the_toolbar_buttons_as_icons_with_their_labels_as_tooltips() {
     let mut rt = runtime();
+    rt.set_viewport((1240.0, 640.0), 1.0);
+    settle(&mut rt);
     let shows_label = |rt: &Runtime<App>| rt.elements().into_iter().any(|e| e.path.contains("sort") && e.key.as_deref() == Some("label"));
-    assert!(shows_label(&rt), "980 wide: Sort shows its label");
+    assert!(shows_label(&rt), "1240 wide: Sort shows its label");
     rt.set_viewport((720.0, 640.0), 1.0);
     settle(&mut rt);
     assert!(!shows_label(&rt), "720 wide: Sort is an icon");
     let sort = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("sort")).expect("Sort");
     assert_eq!((sort.label.as_deref(), sort.help.as_deref()), (Some("Sort"), Some("Sort")));
-    for key in ["play-view", "columns", "sort", "group", "filter"] {
+    for key in ["play-view", "filter", "sort", "group", "columns"] {
         let [x, _, w, _] = rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key)).expect(key).rect;
         assert!(x + w <= 720.5, "{key} stays in the window");
     }
@@ -382,21 +384,82 @@ fn the_view_search_ands_words_across_fields_and_ignores_case() {
     assert!(rt.state.filtered.is_empty(), "no song is a Dance by Nils Frahm");
 }
 
+/// Every control in the toolbar, left to right, without overlapping or leaving the window; and
+/// how far the view search's middle is from the window's.
+fn toolbar_spread(rt: &Runtime<App>, width: f32, keys: &[&str]) -> f32 {
+    let elements = rt.elements();
+    let bar = elements.iter().find(|e| e.key.as_deref() == Some("toolbar")).expect("the toolbar");
+    let rect = |key: &str| elements.iter().find(|e| e.key.as_deref() == Some(key) && e.path.starts_with(&bar.path)).unwrap_or_else(|| panic!("no {key} at {width}")).rect;
+    let mut end = 0.0;
+    for key in keys {
+        let [x, _, w, _] = rect(key);
+        assert!(x >= end - 0.5, "{key} starts at {x}, over what ends at {end}, {width} wide");
+        end = x + w;
+    }
+    assert!(end <= width + 0.5, "the toolbar ends at {end} of {width}");
+    let [x, _, w, _] = rect("view-search");
+    (x + w / 2.0 - width / 2.0).abs()
+}
+
 #[test]
-fn the_album_grid_groups_view_search_with_the_left_hand_controls() {
+fn the_view_search_is_centred_between_the_view_and_the_tools_that_shape_it() {
+    let songs = ["views", "mode", "play-view", "view-search", "filter", "sort", "group", "columns"];
+    let list = [&songs[..], &["layout"]].concat();
+    let grid = [&songs[..7], &["card-size-control", "layout"]].concat();
+    for width in [720.0, 860.0, 980.0, 1199.0, 1240.0, 1440.0, 1900.0] {
+        let mut rt = runtime();
+        rt.set_viewport((width, 640.0), 1.0);
+        settle(&mut rt);
+        let mut off = vec![toolbar_spread(&rt, width, &songs)];
+        click(&mut rt, "albums");
+        off.push(match width {
+            w if w < 860.0 => toolbar_spread(&rt, width, &[&songs[..7], &["layout"]].concat()),
+            _ => toolbar_spread(&rt, width, &grid),
+        });
+        assert!(rt.find("columns").is_none(), "a grid has no columns");
+        click(&mut rt, "layout/list");
+        off.push(toolbar_spread(&rt, width, &list));
+        assert!(rt.find("card-size-control").is_none(), "a list has no card size");
+        if width >= 980.0 {
+            assert!(off.iter().all(|o| *o < 1.0), "centred at {width}: {off:?}");
+        }
+    }
+}
+
+#[test]
+fn long_names_and_labels_give_way_before_the_toolbar_overflows() {
+    use crate::query::view::{GroupBy, Sort};
+    for width in [720.0, 860.0, 980.0, 1200.0, 1320.0, 1400.0, 1450.0, 1900.0] {
+        let mut rt = runtime();
+        rt.set_viewport((width, 640.0), 1.0);
+        rt.update(|s, _| {
+            let view = s.views.active_mut();
+            view.name = "Everything I still mean to listen to properly".into();
+            view.set_mode(crate::query::property::Mode::Albums);
+            view.sorts = vec![Sort { property: Property::OriginalReleaseDate, direction: Direction::Asc }];
+            view.group_by = Some(GroupBy { property: Property::OriginalReleaseDate, direction: Direction::Asc });
+            s.views_changed();
+            // Its own card size brings up "Set as default".
+            s.set_card_size(300.0, true);
+        });
+        settle(&mut rt);
+        toolbar_spread(&rt, width, &["views", "mode", "play-view", "view-search", "filter", "sort", "group", "layout"]);
+        click(&mut rt, "layout/list");
+        toolbar_spread(&rt, width, &["views", "mode", "play-view", "view-search", "filter", "sort", "group", "columns", "layout"]);
+    }
+}
+
+#[test]
+fn a_new_card_size_doesnt_move_the_slider_being_dragged() {
     let mut rt = runtime();
     rt.set_viewport((1440.0, 640.0), 1.0);
-    settle(&mut rt);
     click(&mut rt, "albums");
-
-    let elements = rt.elements();
-    let rect = |key| elements.iter().find(|e| e.key.as_deref() == Some(key)).expect(key).rect;
-    let [size_x, _, size_w, _] = rect("card-size-control");
-    let [search_x, _, search_w, _] = rect("view-search");
-    let [play_x, _, _, _] = rect("play-view");
-    let gap_after_slider = search_x - (size_x + size_w);
-    let gap_before_play = play_x - (search_x + search_w);
-    assert!(gap_after_slider >= 0.0 && gap_after_slider < gap_before_play, "Search sits next to the card size slider, not Play");
+    let at = |rt: &Runtime<App>| rt.elements().into_iter().find(|e| e.key.as_deref() == Some("card-size")).expect("the slider").rect;
+    let before = at(&rt);
+    click(&mut rt, "card-size");
+    assert!(rt.find("card-size-default").is_some());
+    let after = at(&rt);
+    assert!((after[0] - before[0]).abs() < 0.5 && after[2] == before[2], "{before:?} to {after:?}");
 }
 
 #[test]

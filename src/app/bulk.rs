@@ -110,7 +110,7 @@ impl App {
         self.page == Page::Library && self.mode() == Mode::Albums
     }
 
-    pub fn start_selecting(&mut self) {
+    fn start_selecting(&mut self) {
         if self.can_select() && self.selecting.is_none() {
             self.selecting = Some(Selection::default());
             self.selection_version += 1;

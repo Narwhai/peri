@@ -128,7 +128,7 @@ when unused. **Season** is an example of a Text property you can add yourself.
 
 ### Change several albums at once
 
-In an album view, press **Select** in the toolbar, **Ctrl+click** an album or press the box
+In an album view, **Ctrl+click** an album, right-click it and choose **Select**, or press the box
 that shows on its card as you point at it. From then on a click selects instead of opening.
 **Shift+click** selects everything from the last album clicked, and **Ctrl+A** everything the view shows. The selection stays while
 you search or filter, so you can gather albums from several searches; the bar at the bottom says
@@ -192,8 +192,9 @@ within one property share the first assigned spelling. Headless scenes use an in
 A view is a saved query over the library: a filter, sorts and an optional grouping (the design follows Obsidian's [Bases](https://help.obsidian.md/bases/views)). By default a view lists every song in a flat list. Change it from the toolbar under the header:
 
 - **Views** (top left): create, rename (double-click or ✎), duplicate, delete and switch views. Each view keeps its own filter, sorts and grouping. ▶ plays a view without opening it.
-- **Play** (▶ and the song or album count): plays the view's songs in its order, collapsed groups included; an album view plays its albums' songs album by album. It's dimmed while the view is empty.
-- In a narrow window, Columns, Sort, Group and Filter show only their icons, with the full label as a tooltip.
+- **Play** (▶ and the song or album count, after Songs/Albums): plays the view's songs in its order, collapsed groups included; an album view plays its albums' songs album by album. It's dimmed while the view is empty.
+- **Search view** (middle): narrows the view to what matches the title or one of its columns.
+- **Filter, Sort, Group and Columns** (right) shape the view. Below 1200 points wide they show only their icons, with the full label as a tooltip.
 - **Sort:** add several sorts and reorder them with ↑. Each sorts A→Z / 0→9 / old→new or the reverse. Songs missing a value always go last.
 - **Group:** group by one property into sticky headers with counts. Click a header to collapse it. Songs with several artists, album artists, genres or composers show under each, so a collaborative album shows under each of its artists.
 - **Filter:** add conditions (property, operator, value) to a group whose rule is *all*, *any* or *none* of the following are true. Groups nest up to three levels. The operators offered depend on the property type:
@@ -235,8 +236,8 @@ Each view lists either **Songs** or **Albums**; switch with the toggle in the to
 
 - **What counts as one album:** songs with the same album artist (else track artist), album title and year, ignoring case. The same title from two years is two albums, while multi-disc and multi-folder albums merge.
 - **Songs without an album tag:** they gather per artist under "Unknown album".
-- **Layouts:** album views have **Grid** (covers) or **List** (a card per album with its track table).
-- **Card size:** the slider next to Grid/List sizes the grid's cards (120–320 pt covers), and the columns refit. Each view keeps its own size once dragged; **Set as default** makes it the size views without their own use, and double-clicking the slider puts the view back on the default.
+- **Layouts:** album views have **Grid** (covers) or **List** (a card per album with its track table), switched with the two icons at the right end of the toolbar.
+- **Card size:** the slider beside them, where other views have Columns, sizes the grid's cards (120–320 pt covers), and the columns refit. Each view keeps its own size once dragged; **Set as default** makes it the size views without their own use, and double-clicking the slider puts the view back on the default.
 - **Filter, sort and group:** these work on album properties: title, album artist, artists, genres, year, release type, country, dates and status, composers, label, track count, total duration, formats, folder and date added. For example, sort by album artist to keep each artist's albums together.
 - **Search:** finds albums by title or artist, or albums that contain a matching song.
 - **Album page:** click a grid card, or a list card's cover or title, to open it. It has the cover, details, Play and Shuffle, the tracks grouped by disc, and "More by" the same artist. Esc or Back returns to the list. Clicking the cover in the now-playing bar opens the playing album.

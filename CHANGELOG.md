@@ -15,7 +15,7 @@ only version source; a release tag is that version exactly (`0.1.0`, no `v`).
   Text, List, Number, Date, Time, Date & time or Notes properties, all edited in place on the album page.
   Click a name to change that row to another property, values included. Reuse suggested values, show them as track columns or filter,
   sort and group views by them. Stored locally in SQLite, never in the music files.
-- Select several albums in an album view (the **Select** button, Ctrl+click, Shift+click or Ctrl+A)
+- Select several albums in an album view (the box on its card, Ctrl+click, Shift+click or Ctrl+A)
   and change a property on all of them. A preview lists what each album gains or loses before
   anything is saved, and one Undo reverses it.
 - **Manage properties**, in Settings or on an album page, shows which albums and views use each
@@ -36,6 +36,9 @@ only version source; a release tag is that version exactly (`0.1.0`, no `v`).
 - **Release type** lists every type a release is tagged with, such as Album and Remix or Live. A
   compilation tagged as an album too now has both types, so it also matches *has Album*. Saved
   filters are converted: *is* becomes *has* and *is not* becomes *does not have*.
+- The library toolbar is grouped by job: the view, Songs/Albums and Play on the left, **Search view**
+  in the middle, and Filter, Sort, Group, Columns and Grid/List on the right. The card size slider
+  takes the place of Columns in a grid.
 - No header tab is selected while the search results show. An album, artist or label opened
   from the results selects Library (and is saved as the open tab), even when the search was
   typed on Home or Graph.

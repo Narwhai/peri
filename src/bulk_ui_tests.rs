@@ -112,8 +112,7 @@ fn albums_are_selected_with_ctrl_shift_the_checkbox_and_the_button() {
     click(&mut rt, &format!("select{}", order[3]));
     assert_eq!(selected(&rt), [order[3]], "the box beside the title");
     click(&mut rt, "select-done");
-    click(&mut rt, "select-albums");
-    assert!(rt.state.selecting.is_some() && selected(&rt).is_empty());
+    assert!(rt.state.selecting.is_none());
     rt.key(KeyEvent { key: Key::Command('a'), mods: ctrl() });
     settle(&mut rt);
     assert_eq!(selected(&rt).len(), order.len());
@@ -124,7 +123,8 @@ fn albums_are_selected_with_ctrl_shift_the_checkbox_and_the_button() {
 #[test]
 fn a_selection_outlasts_a_search_and_ranges_within_a_grouped_view() {
     let (mut rt, season, _) = runtime();
-    click(&mut rt, "select-albums");
+    let first = rt.state.shown_albums[0];
+    click(&mut rt, &format!("select{first}"));
     click(&mut rt, "select-all");
     let all = selected(&rt).len();
     click(&mut rt, "view-search");
@@ -269,7 +269,8 @@ fn checkboxes_stay_clear_of_the_covers_in_both_layouts() {
     let rect = |rt: &Runtime<App>, key: &str| rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key)).unwrap_or_else(|| panic!("no {key}")).rect;
     let a = rt.state.shown_albums[0];
     let before = rect(&rt, &format!("a{a}"));
-    click(&mut rt, "select-albums");
+    click(&mut rt, &format!("select{a}"));
+    assert_eq!(selected(&rt), [a]);
     assert_eq!(rect(&rt, &format!("a{a}")), before, "starting to select moves nothing");
     let (cover, tick) = (rect(&rt, &format!("cover{a}")), rect(&rt, &format!("select{a}")));
     assert!(tick[1] >= cover[1] + cover[3], "under the cover: {tick:?} {cover:?}");
@@ -279,14 +280,14 @@ fn checkboxes_stay_clear_of_the_covers_in_both_layouts() {
     assert!(tick[0] > cover[0] + cover[2] && card[0] + card[2] - tick[0] - tick[2] < 20.0, "the card's right: {tick:?} {card:?}");
     assert!(tick[1] - card[1] < 20.0, "and top");
     click(&mut rt, &format!("select{a}"));
-    assert_eq!(selected(&rt), [a]);
+    assert!(selected(&rt).is_empty());
     // Anywhere on the header works, not just the box.
     let head = rect(&rt, &format!("album{a}-head"));
     let (x, y) = (head[0] + head[2] * 0.7, head[1] + head[3] * 0.6);
     rt.pointer_down(x, y);
     rt.pointer_up(x, y);
     settle(&mut rt);
-    assert!(selected(&rt).is_empty());
+    assert_eq!(selected(&rt), [a]);
 }
 
 #[test]

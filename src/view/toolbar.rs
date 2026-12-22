@@ -11,24 +11,27 @@ use crate::icons;
 use crate::palette::Palette;
 
 const BAR_H: f32 = 40.0;
-/// Below this laid-out width, Columns, Sort, Group and Filter show only their icons.
-const COMPACT_W: f32 = 900.0;
-/// The album grid's toolbar also holds Grid/List and the card size slider, so it needs more.
-const COMPACT_GRID_W: f32 = 940.0;
+/// Below this laid-out width, Filter, Sort, Group and Columns show only their icons, which keeps
+/// the view search in the middle.
+const COMPACT_W: f32 = 1200.0;
 /// Below this window width the card size slider would push the last buttons out.
-const CARD_SIZE_W: f32 = 840.0;
-/// What the Select button adds to either.
-const SELECT_W: f32 = 84.0;
+const CARD_SIZE_W: f32 = 860.0;
+/// Below this one "Set as default", beside the slider, is only its icon.
+const DEFAULT_LABEL_W: f32 = 1450.0;
+const GAP: f32 = 12.0;
 /// The width of a row's grip, or of the empty slot that keeps rows without one aligned.
 pub(super) const GRIP_W: f32 = 18.0;
 
-/// The toolbar for a window `width` points wide as laid out (unknown before the first layout).
-pub(super) fn toolbar(s: &App, width: Option<f32>, p: &Palette, kit: &Kit, layer: &mut Vec<El>) -> El {
+/// The toolbar for a window `width` points wide as laid out (unknown before the first layout):
+/// what the view lists and Play on the left, the view search in the middle, and what shapes the
+/// view on the right. `cx` measures the sides, so the search stays centred while they fit.
+pub(super) fn toolbar(s: &App, width: Option<f32>, p: &Palette, cx: &mut Cx<App>, kit: &Kit, layer: &mut Vec<El>) -> El {
     let view = s.views.active();
-    let grid = view.mode == Mode::Albums && view.layout == Layout::Grid && s.page == crate::app::Page::Library;
-    let select = if s.can_select() { SELECT_W } else { 0.0 };
-    let compact = width.is_some_and(|w| w < select + if grid { COMPACT_GRID_W } else { COMPACT_W });
-    let views = views_menu(s, p, kit, layer);
+    let library = s.page == crate::app::Page::Library;
+    let compact = width.is_some_and(|w| w < COMPACT_W);
+    // The view's name gives way before the controls do.
+    let name_w = width.map_or(260.0, |w| (w - if compact { 760.0 } else { 1090.0 }).clamp(80.0, 260.0));
+    let views = views_menu(s, name_w, p, kit, layer);
     let sort_label = match view.sorts.len() {
         0 => "Sort".to_string(),
         1 => format!("Sort: {}", s.properties.label(view.sorts[0].property)),
@@ -54,31 +57,39 @@ pub(super) fn toolbar(s: &App, width: Option<f32>, p: &Palette, kit: &Kit, layer
     let columns_label = format!("Columns: {}", s.shown_columns().len());
     let columns = panel(s, kit, layer, Panel::Columns, tool_button("columns", compact, &icons::COLUMNS, columns_label, false, s.panel == Some(Panel::Columns), p), columns_body(s, p));
     let albums = view.mode == Mode::Albums;
-    let mut bar = row()
-        .key("toolbar")
-        .w_full()
-        .h(BAR_H)
-        .px(12.0)
-        .gap(4.0)
+    let mode = segmented("mode", &[("songs", "Songs"), ("albums", "Albums")], if albums { "albums" } else { "songs" }, p, |s: &mut App, v: &str| {
+        let mode = if v == "albums" { Mode::Albums } else { Mode::Songs };
+        if s.views.active().mode != mode {
+            s.views.active_mut().set_mode(mode);
+            s.clear_view_search();
+            s.collapsed.clear();
+            s.filter_edits.clear();
+            s.show_library();
+            s.views_changed();
+        }
+    });
+    // Play is last, so its count changing width moves nothing else.
+    let left = row()
+        .key("toolbar-view")
+        .gap(8.0)
         .center_y()
-        .fill(p.bg)
-        .border_bottom(p)
         .child(views)
-        .child(el().w(8.0))
-        .child(segmented("mode", &[("songs", "Songs"), ("albums", "Albums")], if albums { "albums" } else { "songs" }, p, |s: &mut App, v: &str| {
-            let mode = if v == "albums" { Mode::Albums } else { Mode::Songs };
-            if s.views.active().mode != mode {
-                s.views.active_mut().set_mode(mode);
-                s.clear_view_search();
-                s.collapsed.clear();
-                s.filter_edits.clear();
-                s.show_library();
-                s.views_changed();
-            }
-        }));
+        .child(mode)
+        .children(library.then(|| play_view_button(s, albums, p)));
+
+    // Album grids show no song tables, unless an album page is open: they have a card size
+    // where the other views have columns.
+    let grid = albums && view.layout == Layout::Grid && library;
+    let mut right = row().key("toolbar-tools").gap(4.0).center_y().child(filter).child(sort).child(group);
+    if !grid {
+        right = right.child(columns);
+    } else if width.is_none_or(|w| w >= CARD_SIZE_W) {
+        // The narrowest windows only have room for the controls that change what's listed.
+        right = right.child(el().w(4.0)).child(card_size_slider(s, compact, width.is_some_and(|w| w < DEFAULT_LABEL_W), p)).child(el().w(4.0));
+    }
     if albums {
         let layout = if view.layout == Layout::Grid { "grid" } else { "list" };
-        bar = bar.child(el().w(4.0)).child(segmented("layout", &[("grid", "Grid"), ("list", "List")], layout, p, |s: &mut App, v: &str| {
+        right = right.child(segments("layout", &[("grid", "Grid", Some(&icons::GRID_SMALL)), ("list", "List", Some(&icons::LIST))], layout, p, |s: &mut App, v: &str| {
             let layout = if v == "grid" { Layout::Grid } else { Layout::List };
             if s.views.active().layout != layout {
                 s.views.active_mut().layout = layout;
@@ -86,27 +97,23 @@ pub(super) fn toolbar(s: &App, width: Option<f32>, p: &Palette, kit: &Kit, layer
                 s.views_changed();
             }
         }));
-        // The narrowest windows only have room for the controls that change what's listed.
-        let room = width.is_none_or(|w| w >= CARD_SIZE_W);
-        if room && view.layout == Layout::Grid && s.page == crate::app::Page::Library {
-            bar = bar.child(el().w(12.0)).child(card_size_slider(s, compact, p));
-        }
     }
-    // Album grids show no song tables, unless an album page is open.
-    let tables = !(albums && view.layout == Layout::Grid) || s.page != crate::app::Page::Library;
-    bar.children((s.page == crate::app::Page::Library).then(|| view_search(s, compact, kit)))
-        .child(el().grow(1.0))
-        .children((s.page == crate::app::Page::Library).then(|| play_view_button(s, albums, p)))
-        .children(s.can_select().then(|| {
-            let on = s.selecting.is_some();
-            tool_button("select-albums", compact, &icons::SELECT, "Select".into(), on, on, p)
-                .help("Select albums (Ctrl+click, Shift+click or Ctrl+A)")
-                .on_press(|s: &mut App| if s.selecting.is_some() { s.stop_selecting() } else { s.start_selecting() })
-        }))
-        .children(tables.then_some(columns))
-        .child(sort)
-        .child(group)
-        .child(filter)
+
+    // Equal shares of the room centre the search. Neither side goes under its own width: past
+    // that the search drifts towards the narrower side, then shrinks.
+    let [left_w, right_w] = ["toolbar-view", "toolbar-tools"].map(|key| cx.layout_size(key).map_or(0.0, |[w, _]| w));
+    row()
+        .key("toolbar")
+        .w_full()
+        .h(BAR_H)
+        .px(12.0)
+        .gap(GAP)
+        .center_y()
+        .fill(p.bg)
+        .border_bottom(p)
+        .child(row().grow(1.0).min_w(left_w).child(left))
+        .children(library.then(|| view_search(s, compact, kit)))
+        .child(row().grow(1.0).min_w(right_w).justify_end().child(right))
 }
 
 /// The view search box: filters the active view by the title and its columns. Narrower when
@@ -116,7 +123,7 @@ fn view_search(s: &App, compact: bool, kit: &Kit) -> El {
         .placeholder("Search view")
         .label("Search view")
         .leading_icon(&rune_kit::glyphs::SEARCH)
-        .width(Some(if compact { 140.0 } else { 180.0 }))
+        .width(Some(if compact { 180.0 } else { 220.0 }))
         .clear_button()
         .on_edit(|s: &mut App| &mut s.view_search)
         .on_change(|s: &mut App, _tx| s.refilter())
@@ -141,7 +148,8 @@ fn view_search(s: &App, compact: bool, kit: &Kit) -> El {
 }
 
 /// How many songs, or albums in an album view, the active view shows, as a button that
-/// plays them from the first, in the view's order. Dimmed while the view shows none.
+/// plays them from the first, in the view's order. Dimmed while the view shows none. It has no
+/// fill at rest: the count belongs to the view's name more than to the tools.
 fn play_view_button(s: &App, albums: bool, p: &Palette) -> El {
     let count = if albums { plural(s.shown_albums.len(), "album") } else { plural(s.filtered.len(), "song") };
     let empty = s.filtered.is_empty();
@@ -153,7 +161,6 @@ fn play_view_button(s: &App, albums: bool, p: &Palette) -> El {
         .gap(6.0)
         .center_y()
         .radius(4.0)
-        .fill(p.ui.alpha(0.45))
         .role("button")
         .label(format!("Play {count}"))
         .disabled(empty)
@@ -164,8 +171,8 @@ fn play_view_button(s: &App, albums: bool, p: &Palette) -> El {
     }
     let active = s.views.active;
     button
-        .hover(p.ui.alpha(0.65))
-        .press(p.ui.alpha(0.8))
+        .hover(p.ui.alpha(0.45))
+        .press(p.ui.alpha(0.65))
         .cursor(Cursor::Pointer)
         .help("Play the songs in this view")
         .on_press(move |s: &mut App, tx: &mut Tx| s.play_view(active, tx))
@@ -224,42 +231,50 @@ fn tool_button(key: &'static str, compact: bool, glyph: &'static rune::Icon, lab
         .child(icon(glyph, 15.0).color(ink));
     match compact {
         true => button.px(7.0).help(label),
-        false => button.child(text(label).key("label").font(TITLE).color(ink)),
+        false => button.child(text(label).key("label").font(TITLE).color(ink).truncate().max_w(120.0)),
     }
 }
 
 /// A segmented control: one pill per option, the current one tinted with the mode accent.
 pub(super) fn segmented(key: &'static str, options: &[(&'static str, &'static str)], current: &str, p: &Palette, choose: impl Fn(&mut App, &str) + Clone + 'static) -> El {
+    segments(key, &options.iter().map(|&(value, label)| (value, label, None)).collect::<Vec<_>>(), current, p, choose)
+}
+
+/// [`segmented`], whose options with an icon show it alone, with the label as its tooltip.
+fn segments(key: &'static str, options: &[(&'static str, &'static str, Option<&'static rune::Icon>)], current: &str, p: &Palette, choose: impl Fn(&mut App, &str) + Clone + 'static) -> El {
     let mut seg = row().key(key).h(28.0).padding(2.0).gap(2.0).radius(4.0).fill(p.track.alpha(0.45)).role("radiogroup").label(key).focus_group();
-    for &(value, label) in options {
+    for &(value, label, glyph) in options {
         let on = value == current;
         let choose = choose.clone();
-        seg = seg.child(
-            row()
-                .key(value)
-                .h(24.0)
-                .px(10.0)
-                .radius(3.0)
-                .center()
-                .fill(if on { p.selected.alpha(if p.dark { 0.24 } else { 0.18 }) } else { p.bg.alpha(0.0) })
-                .hover(p.track.alpha(0.3))
-                .cursor(Cursor::Pointer)
-                .role("radio")
-                .checked(on)
-                .focusable(true)
-                .label(label)
-                .motion(SNAPPY)
-                .on_press(move |s: &mut App| choose(s, value))
-                .child(text(label).font(TITLE).color(if on { p.selected } else { p.tx2 })),
-        );
+        let ink = if on { p.selected } else { p.tx2 };
+        let segment = row()
+            .key(value)
+            .h(24.0)
+            .px(if glyph.is_some() { 7.0 } else { 10.0 })
+            .radius(3.0)
+            .center()
+            .fill(if on { p.selected.alpha(if p.dark { 0.24 } else { 0.18 }) } else { p.bg.alpha(0.0) })
+            .hover(p.track.alpha(0.3))
+            .cursor(Cursor::Pointer)
+            .role("radio")
+            .checked(on)
+            .focusable(true)
+            .label(label)
+            .motion(SNAPPY)
+            .on_press(move |s: &mut App| choose(s, value));
+        seg = seg.child(match glyph {
+            Some(glyph) => segment.help(label).child(icon(glyph, 15.0).color(ink)),
+            None => segment.child(text(label).font(TITLE).color(ink)),
+        });
     }
     seg
 }
 
 /// The album grid's card size: small and large grid glyphs either side of a slider. The
 /// view keeps its own once dragged; double-click the slider to follow the default again, and
-/// the dot after it makes this size the default. Narrower when `compact`.
-fn card_size_slider(s: &App, compact: bool, p: &Palette) -> El {
+/// the button before it makes this size the default. Narrower when `compact`, with
+/// that button only an icon when `short_default`.
+fn card_size_slider(s: &App, compact: bool, short_default: bool, p: &Palette) -> El {
     use crate::query::view::{CARD_SIZE_MAX, CARD_SIZE_MIN};
     let size = s.card_size();
     let fraction = (size - CARD_SIZE_MIN) / (CARD_SIZE_MAX - CARD_SIZE_MIN);
@@ -283,26 +298,26 @@ fn card_size_slider(s: &App, compact: bool, p: &Palette) -> El {
                 rune::Phase::Up => s.set_card_size(at(d), true),
             }
         });
-    let mut r = row()
+    // Before the slider: the group is held at its right end, so this showing up mid-drag
+    // doesn't move the slider from under the pointer.
+    let default = (own && (size - s.views.card_size).abs() >= 0.5).then(|| {
+        tool_button("card-size-default", short_default, &icons::PIN, "Set as default".into(), false, false, p)
+            .help("Set as default: album grids without their own size use this one")
+            .on_press(|s: &mut App| s.make_card_size_default())
+    });
+    row()
         .key("card-size-control")
         .gap(6.0)
         .center_y()
+        .children(default)
         .child(icon(&icons::GRID_SMALL, 14.0).color(p.tx3))
         .child(track)
-        .child(icon(&icons::GRID_LARGE, 14.0).color(p.tx3));
-    if own && (size - s.views.card_size).abs() >= 0.5 {
-        r = r.child(el().w(4.0)).child(
-            super::pill_button("card-size-default", "Set as default", p)
-                .help("Album grids without their own size use this one")
-                .on_press(|s: &mut App| s.make_card_size_default()),
-        );
-    }
-    r
+        .child(icon(&icons::GRID_LARGE, 14.0).color(p.tx3))
 }
 
 // Views
 
-fn views_menu(s: &App, p: &Palette, kit: &Kit, layer: &mut Vec<El>) -> El {
+fn views_menu(s: &App, name_w: f32, p: &Palette, kit: &Kit, layer: &mut Vec<El>) -> El {
     let view = s.views.active();
     let open = s.panel == Some(Panel::Views);
     let body = |_: &mut Vec<El>| views_body(s, p, kit);
@@ -318,7 +333,7 @@ fn views_menu(s: &App, p: &Palette, kit: &Kit, layer: &mut Vec<El>) -> El {
         .cursor(Cursor::Pointer)
         .label(format!("View: {}", view.name))
         .child(icon(&icons::VIEWS, 15.0).color(p.tx2))
-        .child(text(view.name.clone()).key("label").font(TITLE).color(p.tx).truncate().max_w(260.0))
+        .child(text(view.name.clone()).key("label").font(TITLE).color(p.tx).truncate().max_w(name_w))
         .child(icon(&rune_kit::glyphs::CHEVRON_DOWN, 14.0).color(p.tx3));
     panel(s, kit, layer, Panel::Views, trigger, body)
 }
