@@ -286,6 +286,24 @@ impl App {
         }
     }
 
+    /// Removes one item from a list on album `a`, whichever cell is open. Text being typed stays.
+    pub fn remove_list_item(&mut self, a: usize, field: Field, value: &str) {
+        let Some(id) = self.albums.get(a).map(|album| album.id()) else { return };
+        if self.property_editor.as_ref().is_none_or(|e| e.album != id) {
+            self.open_properties(a);
+        }
+        if self.update_property(field, Change::Remove(value))
+            && let Some(editor) = &mut self.property_editor
+        {
+            editor.error = None;
+            if editor.edit == Edit::Values(field) {
+                // It can be suggested again.
+                editor.choices.insert(comparison_key(value), value.to_owned());
+                editor.selected = None;
+            }
+        }
+    }
+
     fn update_property(&mut self, field: Field, change: Change<'_>) -> bool {
         let Some(editor) = &mut self.property_editor else { return false };
         let Some(index) = self.albums.iter().position(|a| a.id() == editor.album) else { return false };

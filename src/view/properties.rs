@@ -123,8 +123,9 @@ fn property_row(s: &App, a: usize, editor: Option<&PropertyEditor>, f: Field, p:
     let line = row().key(format!("property-line-{}", f.id)).w_full().center_y();
     let value = match editor {
         Some(e) if e.edit == Edit::Values(f) => {
+            // Where the closed cell shows them, so opening it only adds the field below.
             let chips = (f.kind == Kind::List && !values.is_empty())
-                .then(|| row().gap(4.0).px(4.0).pt(1.0).flex_wrap().children(values.iter().enumerate().map(|(i, v)| removable(i, v, p))));
+                .then(|| row().min_h(CELL_H).px(4.0).center_y().child(chips(a, f, values, p).grow(1.0).shrink().min_w(0.0)));
             let placeholder = if f.kind == Kind::List { "Add a value…" } else { f.kind.placeholder() };
             col().gap(4.0).children(chips).child(line.child(text_field(e, placeholder, kind, kit)))
         }
@@ -179,17 +180,7 @@ fn value_cell(a: usize, f: Field, name: &str, typed: Option<&str>, values: &[Str
     } else if values.is_empty() {
         text("Empty").key(key).font(SMALL).color(p.tx3)
     } else if f.kind == Kind::List {
-        let chips = values.iter().enumerate().map(|(i, v)| {
-            row()
-                .px(7.0)
-                .py(2.0)
-                .radius(4.0)
-                .fill(p.ui.alpha(0.7))
-                .shrink()
-                .min_w(0.0)
-                .child(text(v.clone()).key(format!("{key}-{i}")).font(SMALL).color(p.tx).wrap().shrink())
-        });
-        row().gap(4.0).flex_wrap().children(chips).key(key)
+        chips(a, f, values, p).key(key)
     } else {
         text(values[0].clone()).key(key).font(SMALL).color(p.tx).wrap()
     };
@@ -457,28 +448,38 @@ fn text_field(editor: &PropertyEditor, placeholder: &'static str, trailing: Opti
         .min_w(0.0)
 }
 
-/// A list item beside the open field, which stays focused as items go.
-fn removable(i: usize, value: &str, p: &Palette) -> El {
-    let label = format!("Remove {value}");
-    let shown = value.to_owned();
-    let value = value.to_owned();
-    row()
-        .key(format!("property-remove-{i}"))
-        .px(7.0)
-        .py(2.0)
-        .gap(5.0)
-        .radius(4.0)
-        .center_y()
-        .shrink()
-        .min_w(0.0)
-        .fill(p.selected.alpha(0.14))
-        .hover(p.ui)
-        .cursor(Cursor::Pointer)
-        .role("button")
-        .preserve_focus_on_press(true)
-        .label(label.clone())
-        .help(label)
-        .on_press(move |s: &mut App| s.change_property(&value, true))
-        .child(text(shown).font(SMALL).color(p.selected).wrap().shrink())
-        .child(icon(&rune_kit::glyphs::CLOSE, 9.0).color(p.selected))
+/// A list's items, the same whether its cell is open or not. The × removes one; the rest of an
+/// item belongs to the cell.
+fn chips(a: usize, f: Field, values: &[String], p: &Palette) -> El {
+    row().gap(4.0).flex_wrap().children(values.iter().enumerate().map(|(i, value)| {
+        let label = format!("Remove {value}");
+        let removed = value.clone();
+        let remove = el()
+            .key(format!("property-remove-{}-{i}", f.id))
+            .size(16.0, 16.0)
+            .center()
+            .radius(3.0)
+            .hover(p.selected.alpha(0.25))
+            .hover_alone()
+            .cursor(Cursor::Pointer)
+            .role("button")
+            .preserve_focus_on_press(true)
+            .label(label.clone())
+            .help(label)
+            .on_press(move |s: &mut App| s.remove_list_item(a, f, &removed))
+            .child(icon(&rune_kit::glyphs::CLOSE, 9.0).color(p.selected));
+        row()
+            .pl(7.0)
+            .pr(3.0)
+            .py(2.0)
+            .gap(2.0)
+            .radius(4.0)
+            .center_y()
+            .shrink()
+            .min_w(0.0)
+            .fill(p.selected.alpha(0.14))
+            .preserve_focus_on_press(true)
+            .child(text(value.clone()).key(format!("fact-property-{}-{i}", f.id)).font(SMALL).color(p.selected).wrap().shrink())
+            .child(remove)
+    }))
 }

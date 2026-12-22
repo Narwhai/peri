@@ -200,7 +200,7 @@ fn properties_open_from_album_cards_and_suggest_existing_values() {
     click(&mut rt, "property-choice-0");
     let tags = rt.state.properties.definitions[0].field;
     assert_eq!(rt.state.albums()[2].properties.get(tags), ["Favorites"]);
-    click(&mut rt, "property-remove-0");
+    click(&mut rt, "property-remove-1-0");
     assert!(rt.state.albums()[2].properties.get(tags).is_empty());
     assert_eq!(rt.state.albums()[1].properties.get(tags), ["Favorites"]);
 }

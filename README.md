@@ -118,7 +118,7 @@ when unused. **Season** is an example of a Text property you can add yourself.
 | Date & time | First heard: 2025-12-14 22:00 | `YYYY-MM-DD HH:MM` |
 
 - Click a value to edit it. Type to narrow the suggestions for that property, or use ↑/↓. Enter or clicking away saves; Escape cancels. Dates and times stay as entered, without time zone conversion.
-- Clear a single value and press Enter, or click × on a list item. Empty rows stay until you remove them. The trash button, shown as you point at a row, removes it **only from this album**.
+- Clear a single value and press Enter, or click × on a list item, which works without opening the field. Empty rows stay until you remove them. The trash button, shown as you point at a row, removes it **only from this album**.
 - Click a property's name to **change the row to another property**. Its values and place in the list move with it, and the old property stays as it is on other albums. A new name creates a property of the same type. If a value doesn't fit the other property's type, nothing changes and Peri says why. Escape or clicking away cancels.
 - To rename a property, change its type or delete it, choose **⋯** beside it in the dropdown, or the sliders button next to **Properties**. Names and list items reserve `/`.
 - In **Library → Columns**, turn on any album property to see its values beside each track. The view search includes visible columns. Each view remembers the order and widths; album and artist pages share a separate set.

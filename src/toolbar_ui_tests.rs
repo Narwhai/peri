@@ -546,7 +546,7 @@ fn album_properties_can_be_defined_edited_and_queried() {
     enter(&mut rt, "Album of the year 2025");
     enter(&mut rt, "Favorite");
     enter(&mut rt, "favorite");
-    click(&mut rt, "property-remove-1");
+    click(&mut rt, "property-remove-1-1");
     click(&mut rt, "page-add-property");
     enter(&mut rt, "Season");
     enter(&mut rt, "Fall");
@@ -884,7 +884,7 @@ fn leaving_a_value_saves_it_and_choosing_a_suggestion_does_not_save_the_typed_pa
     assert!(rt.state.properties.value_id(tags, "lo").is_none());
     type_text(&mut rt, "Late");
     press(&mut rt, Key::Enter);
-    click(&mut rt, "property-remove-0");
+    click(&mut rt, "property-remove-1-0");
     assert_eq!(rt.state.albums()[0].properties.get(tags), ["Live", "Loud"], "the field stays open between items");
     press(&mut rt, Key::Escape);
     press(&mut rt, Key::Escape);
@@ -1141,4 +1141,31 @@ fn pressing_below_an_open_list_row_saves_it_and_still_lands() {
     settle(&mut rt);
     assert_eq!(rt.state.albums()[1].properties.get(tags), ["Live", "Loud"]);
     assert!(rt.find("add-row").is_some());
+}
+
+#[test]
+fn list_items_look_the_same_at_rest_and_their_remove_buttons_work_without_opening_the_field() {
+    let (mut rt, tags) = tagged_page();
+    rt.update(|s, _| {
+        s.edit_album_property(1, crate::app::property_editor::Edit::Values(tags));
+        s.change_property("Loud", false);
+        s.property_editor = None;
+    });
+    settle(&mut rt);
+    let places = |rt: &Runtime<App>| ["fact-property-1-0", "property-remove-1-0", "property-remove-1-1"].map(|k| element_rect(rt, k));
+    let rest = places(&rt);
+    click(&mut rt, "fact-property-1-0");
+    assert!(rt.find("property-input").is_some(), "the item itself opens the cell");
+    assert_eq!(places(&rt), rest, "opening it moves nothing");
+    type_text(&mut rt, "La");
+    click(&mut rt, "property-remove-1-1");
+    assert_eq!(rt.state.albums()[1].properties.get(tags), ["Live"]);
+    assert_eq!(rt.state.property_editor.as_ref().unwrap().input.text, "La", "typing carries on");
+    press(&mut rt, Key::Escape);
+
+    click(&mut rt, "property-remove-1-0");
+    assert!(rt.state.albums()[1].properties.get(tags).is_empty());
+    assert!(rt.find("property-input").is_none(), "removing at rest doesn't open the field");
+    assert!(rt.find("property-row-1").is_some());
+    assert_eq!(rt.state.albums()[0].properties.get(tags), ["Live"]);
 }
