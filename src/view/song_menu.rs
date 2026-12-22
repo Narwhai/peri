@@ -34,13 +34,28 @@ pub(super) fn song_menu(s: &App, kit: &Kit, zoom: f32, layer: &mut Vec<El>) {
         }));
     }
     if let SongMenuTarget::Album(a) = target && !s.albums()[a].unknown {
-        menu = menu.separator().item(MenuItem::new("Edit properties").on_select_tx(move |s: &mut App, tx: &mut Tx| {
+        menu = menu.separator();
+        // On a selected album, the menu is about the selection.
+        if s.is_selected(a) {
+            let (count, _) = s.selection_count();
+            menu.item(MenuItem::new(format!("Edit properties of {}…", plural(count, "album"))).on_select_tx(|s: &mut App, tx: &mut Tx| super::bulk::open(s, tx)))
+                .on_close(|s: &mut App| s.song_menu = None)
+                .build(kit, layer);
+            return;
+        }
+        menu = menu.item(MenuItem::new("Edit properties").on_select_tx(move |s: &mut App, tx: &mut Tx| {
             s.song_menu = None;
             s.show_album(a, tx);
             if s.albums()[a].properties.fields().next().is_none() {
                 super::properties::start(s, tx, a, crate::app::property_editor::Edit::Add);
             }
         }));
+        if s.can_select() {
+            menu = menu.item(MenuItem::new("Select").on_select_tx(move |s: &mut App, _| {
+                s.song_menu = None;
+                s.select_album(a, None, false);
+            }));
+        }
     }
     menu.on_close(|s: &mut App| s.song_menu = None).build(kit, layer);
 }

@@ -15,6 +15,10 @@ const BAR_H: f32 = 40.0;
 const COMPACT_W: f32 = 900.0;
 /// The album grid's toolbar also holds Grid/List and the card size slider, so it needs more.
 const COMPACT_GRID_W: f32 = 940.0;
+/// Below this window width the card size slider would push the last buttons out.
+const CARD_SIZE_W: f32 = 840.0;
+/// What the Select button adds to either.
+const SELECT_W: f32 = 84.0;
 /// The width of a row's grip, or of the empty slot that keeps rows without one aligned.
 pub(super) const GRIP_W: f32 = 18.0;
 
@@ -22,7 +26,8 @@ pub(super) const GRIP_W: f32 = 18.0;
 pub(super) fn toolbar(s: &App, width: Option<f32>, p: &Palette, kit: &Kit, layer: &mut Vec<El>) -> El {
     let view = s.views.active();
     let grid = view.mode == Mode::Albums && view.layout == Layout::Grid && s.page == crate::app::Page::Library;
-    let compact = width.is_some_and(|w| w < if grid { COMPACT_GRID_W } else { COMPACT_W });
+    let select = if s.can_select() { SELECT_W } else { 0.0 };
+    let compact = width.is_some_and(|w| w < select + if grid { COMPACT_GRID_W } else { COMPACT_W });
     let views = views_menu(s, p, kit, layer);
     let sort_label = match view.sorts.len() {
         0 => "Sort".to_string(),
@@ -81,7 +86,9 @@ pub(super) fn toolbar(s: &App, width: Option<f32>, p: &Palette, kit: &Kit, layer
                 s.views_changed();
             }
         }));
-        if view.layout == Layout::Grid && s.page == crate::app::Page::Library {
+        // The narrowest windows only have room for the controls that change what's listed.
+        let room = width.is_none_or(|w| w >= CARD_SIZE_W);
+        if room && view.layout == Layout::Grid && s.page == crate::app::Page::Library {
             bar = bar.child(el().w(12.0)).child(card_size_slider(s, compact, p));
         }
     }
@@ -90,6 +97,12 @@ pub(super) fn toolbar(s: &App, width: Option<f32>, p: &Palette, kit: &Kit, layer
     bar.children((s.page == crate::app::Page::Library).then(|| view_search(s, compact, kit)))
         .child(el().grow(1.0))
         .children((s.page == crate::app::Page::Library).then(|| play_view_button(s, albums, p)))
+        .children(s.can_select().then(|| {
+            let on = s.selecting.is_some();
+            tool_button("select-albums", compact, &icons::SELECT, "Select".into(), on, on, p)
+                .help("Select albums (Ctrl+click, Shift+click or Ctrl+A)")
+                .on_press(|s: &mut App| if s.selecting.is_some() { s.stop_selecting() } else { s.start_selecting() })
+        }))
         .children(tables.then_some(columns))
         .child(sort)
         .child(group)
@@ -389,6 +402,7 @@ fn views_body(s: &App, p: &Palette, kit: &Kit) -> El {
 fn switch_view(s: &mut App, i: usize, tx: &mut Tx) {
     if s.views.active != i {
         s.views.active = i;
+        s.stop_selecting();
         s.clear_view_search();
         s.collapsed.clear();
         s.filter_edits.clear();
@@ -439,6 +453,7 @@ fn delete_view(s: &mut App, i: usize) {
         s.views.active = s.views.active.saturating_sub(1);
     }
     if deleted_active {
+        s.stop_selecting();
         s.clear_view_search();
     }
     s.renaming = None;

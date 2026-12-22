@@ -69,12 +69,12 @@ pub(super) fn list(s: &App, p: &Palette, cx: &mut Cx<App>) -> El {
                 Row::Album { album, section } => {
                     let current = s.current.filter(|c| s.albums()[album].tracks.contains(c));
                     let covers = s.covers.as_ref().map_or(0, |c| c.generation());
-                    memo(album_key(album, section), (s.list_version, current, s.playing, s.selected, covers, p.dark), || list_card(s, album, section, &p))
+                    memo(album_key(album, section), (s.list_version, current, s.playing, s.selected, covers, p.dark, s.selection_version), || list_card(s, album, section, &p))
                 }
                 Row::Grid { start, section } => {
                     let playing = s.current.filter(|c| s.grid_albums(start, section).iter().any(|&a| s.albums()[a].tracks.contains(c)));
                     let covers = s.covers.as_ref().map_or(0, |c| c.generation());
-                    memo(grid_key(start, section), (s.list_version, playing, s.playing, covers, width.to_bits(), s.card_size().to_bits(), p.dark), || {
+                    memo(grid_key(start, section), (s.list_version, playing, s.playing, covers, width.to_bits(), s.card_size().to_bits(), p.dark, s.selection_version), || {
                         grid_row(s, start, section, width, &p)
                     })
                 }

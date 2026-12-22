@@ -96,7 +96,7 @@ fn resolve(group: &mut Group, properties: &Properties, refresh: bool) {
 }
 
 /// One mention per view, even for nested filters or both positive and negative tests.
-fn exact_keys(group: &Group, field: Field, keys: &mut HashSet<String>) {
+pub(super) fn exact_keys(group: &Group, field: Field, keys: &mut HashSet<String>) {
     for node in &group.children {
         match node {
             Node::Group(g) => exact_keys(g, field, keys),

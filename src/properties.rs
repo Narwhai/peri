@@ -11,11 +11,13 @@ use serde::{Deserialize, Serialize};
 use crate::album::AlbumId;
 use crate::query::property::{Kind, Property, Value, list, number, one_line, text};
 
+mod bulk;
 mod conversion;
 mod schema;
 #[cfg(test)]
 mod storage_tests;
 
+pub use bulk::{Applied, BulkEdit, BulkTarget, RowChange};
 pub use conversion::Target;
 
 /// Persist the same trimmed Unicode lowercase key for migration, assignments and lookup.

@@ -126,6 +126,25 @@ when unused. **Season** is an example of a Text property you can add yourself.
 - In **Library → Columns**, turn on any album property to see its values beside each track. The view search includes visible columns. Each view remembers the order and widths; album and artist pages share a separate set.
 - Use **Filter**, **Sort** or **Group** even when the column is hidden. Try *Season is Winter* and *Mood is Melancholic*, or group by *Tags* to see an album under each tag. Songs inherit these values for queries; you can only edit them on albums.
 
+### Change several albums at once
+
+In an album view, press **Select** in the toolbar, **Ctrl+click** an album or press the box on
+its cover. From then on a click selects instead of opening. **Shift+click** selects everything
+from the last album clicked, and **Ctrl+A** everything the view shows. The selection stays while
+you search or filter, so you can gather albums from several searches; the bar at the bottom says
+how many aren't in view. Escape or **Done** ends it.
+
+**Edit properties…** in the bar changes one property on all the selected albums:
+
+- **Add or set:** a List gains the items and keeps the ones it has. Any other type is set to the value. A new name creates the property.
+- **Remove list items** takes the items you name off the albums. **Remove property** removes the whole row.
+
+As you fill it in, the preview lists every selected album with its values before and after,
+starting with the ones that would lose something. Nothing is saved until you press **Apply**.
+Turn on **Keep existing values** to fill in only the albums without one. **Undo** in the bar puts
+everything back, unless one of those albums has been edited since. Notes can be removed this way
+but not written.
+
 ### Manage properties across the library
 
 Open **Settings → Library → Manage properties**, or the sliders button next to **Properties**
@@ -281,6 +300,7 @@ The **Graph** tab (next to **Library** at the top left) shows every artist in th
 | ↑ / ↓, Enter | Move the selection, play it |
 | Ctrl+F or / | Search (Esc clears it, Enter plays the first match) |
 | Ctrl+O | Open a folder |
+| Ctrl+A | Select every album in an album view (Esc ends it) |
 | Ctrl+= / Ctrl+- / Ctrl+0 | Zoom in / out / back to 100% |
 | S / R / M / Q | Shuffle / repeat / mute / the queue panel |
 | I | Song details for the selected (else playing) song |
@@ -299,7 +319,7 @@ cargo test                                                   # unit + headless U
 PERI_MUSIC_DIR=~/Music cargo test --release real_library -- --ignored --nocapture
 PERI_MUSIC_FILE=song.flac cargo test --release real_output -- --ignored   # plays muted
 PERI_MUSIC_DIR=~/Music cargo test --release real_library_groups -- --ignored --nocapture
-cargo run -- --snap out.png --scene playing --theme light    # scenes: library playing search error grouped filter views sort albums album-list album properties album-properties property-manager property-merge property-type property-draft property-draft-value property-notes property-notes-edit property-notes-manager property-swap property-value property-columns artist related link label collab graph home queue queue-pinned
+cargo run -- --snap out.png --scene playing --theme light    # scenes: library playing search error grouped filter views sort albums album-list album properties album-properties property-manager property-merge property-type property-draft property-draft-value property-notes property-notes-edit property-notes-manager bulk-select bulk-preview bulk-list bulk-done property-swap property-value property-columns artist related link label collab graph home queue queue-pinned
 ```
 
 Headless runs (`--snap`, `--script`, `--tree`) never open the audio device and keep views in memory.

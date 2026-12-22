@@ -14,6 +14,9 @@ only version source; a release tag is that version exactly (`0.1.0`, no `v`).
   Text, List, Number, Date, Time, Date & time or Notes properties, all edited in place on the album page.
   Click a name to change that row to another property, values included. Reuse suggested values, show them as track columns or filter,
   sort and group views by them. Stored locally in SQLite, never in the music files.
+- Select several albums in an album view (the **Select** button, Ctrl+click, Shift+click or Ctrl+A)
+  and change a property on all of them. A preview lists what each album gains or loses before
+  anything is saved, and one Undo reverses it.
 - **Manage properties**, in Settings or on an album page, shows which albums and views use each
   value. Rename properties and change their types. Add, rename, merge or delete Text and List values across the library. Exact filters
   follow renames and merges. Replace or clear numbers, dates and times in bulk.

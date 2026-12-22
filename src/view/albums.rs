@@ -138,7 +138,10 @@ fn grid_card(s: &App, a: usize, section: Option<usize>, w: f32, p: &Palette) -> 
         .label(format!("Play {}", album.title))
         .on_press_tx(move |s: &mut App, tx| s.play_album(a, None, tx))
         .child(icon(if playing && s.playing { &icons::BARS } else { &icons::PLAY }, 18.0).color(p.on_accent));
-    let art = cover(format!("cover{a}"), cover_image(s, album), None, p).child(play);
+    let selecting = s.selecting.is_some();
+    let selected = s.is_selected(a);
+    // While albums are being selected the whole card does that, so nothing on it plays.
+    let art = cover(format!("cover{a}"), cover_image(s, album), None, p).children((!selecting).then_some(play)).children(select_box(s, a, section, p));
     let title_color = if playing { p.accent } else { p.tx };
     col()
         .key(album_key(a, section))
@@ -146,19 +149,54 @@ fn grid_card(s: &App, a: usize, section: Option<usize>, w: f32, p: &Palette) -> 
         .gap(4.0)
         .padding(8.0)
         .radius(2.0)
+        .fill(if selected { p.selected.alpha(0.18) } else { p.bg.alpha(0.0) })
         .hover(p.ui.alpha(0.3))
         .hover_group()
         .press_scale(0.98)
         .cursor(Cursor::Pointer)
-        .role("link")
-        .label(format!("{} by {}", album.title, album.artist_name()))
-        .on_press_tx(move |s: &mut App, tx| s.show_album(a, tx))
+        .role(if selecting { "button" } else { "link" })
+        .label(format!("{} by {}{}", album.title, album.artist_name(), if selected { ", selected" } else { "" }))
+        .on_press_tx(move |s: &mut App, tx| s.press_album(a, section, tx))
         .on_secondary_press(move |s: &mut App, at, _tx| s.song_menu = Some((SongMenuTarget::Album(a), at)))
         .child(art)
         .child(el().h(6.0))
         .child(marked(text(album.title.clone()), &album.title, &s.search_words, p).font(TITLE).color(title_color).truncate())
         .child(text(meta(album, false)).font(SMALL).color(p.tx3).truncate())
-        .child(marked(album_artist(album, p.tx2), album.artist_name(), &s.search_words, p).key("artist").font(SMALL).truncate())
+        .child(marked(card_artist(s, album, p), album.artist_name(), &s.search_words, p).key("artist").font(SMALL).truncate())
+}
+
+/// The artists' names as links, except while selecting, when every part of a card selects it.
+fn card_artist(s: &App, album: &Album, p: &Palette) -> El {
+    if s.selecting.is_some() { text(album.artist_name().to_owned()).color(p.tx2) } else { album_artist(album, p.tx2) }
+}
+
+/// The checkbox on an album's cover: there on hover, and on every cover while selecting.
+fn select_box(s: &App, a: usize, section: Option<usize>, p: &Palette) -> Option<El> {
+    let album = &s.albums()[a];
+    if album.unknown || !s.can_select() {
+        return None;
+    }
+    let on = s.is_selected(a);
+    let mark = el()
+        .size(20.0, 20.0)
+        .radius(5.0)
+        .center()
+        .fill(if on { p.selected } else { rune::Color::BLACK.alpha(0.45) })
+        .border(1.5, if on { p.selected } else { rune::Color::WHITE.alpha(0.85) })
+        .children(on.then(|| icon(&rune_kit::glyphs::CHECK, 14.0).color(p.bg)));
+    // A larger target than the box, so a near miss doesn't open the album.
+    Some(
+        el().key(format!("select{a}"))
+            .pin(Some(0.0), Some(0.0), None, None)
+            .size(36.0, 36.0)
+            .center()
+            .group_opacity(if s.selecting.is_some() { 1.0 } else { 0.0 }, 1.0)
+            .cursor(Cursor::Pointer)
+            .role("button")
+            .label(format!("{} {}", if on { "Deselect" } else { "Select" }, album.title))
+            .on_press_tx(move |s: &mut App, tx| s.select_album(a, section, tx.mods().shift))
+            .child(mark),
+    )
 }
 
 // List
@@ -166,13 +204,13 @@ fn grid_card(s: &App, a: usize, section: Option<usize>, w: f32, p: &Palette) -> 
 /// An album card: header with cover, then its track table.
 pub(super) fn list_card(s: &App, a: usize, section: Option<usize>, p: &Palette) -> El {
     let album = &s.albums()[a];
-    let open = move |s: &mut App, tx: &mut Tx| s.show_album(a, tx);
-    let art = cover(format!("cover{a}"), cover_image(s, album), Some(LIST_COVER), p).cursor(Cursor::Pointer).on_press_tx(open);
+    let open = move |s: &mut App, tx: &mut Tx| s.press_album(a, section, tx);
+    let art = cover(format!("cover{a}"), cover_image(s, album), Some(LIST_COVER), p).cursor(Cursor::Pointer).on_press_tx(open).children(select_box(s, a, section, p));
     let head = col()
         .gap(4.0)
         .grow(1.0)
         .shrink()
-        .child(marked(album_artist(album, p.tx2), album.artist_name(), &s.search_words, p).key("artist").font(BODY).truncate())
+        .child(marked(card_artist(s, album, p), album.artist_name(), &s.search_words, p).key("artist").font(BODY).truncate())
         .child(marked(text(album.title.clone()), &album.title, &s.search_words, p).key("title").font(ALBUM_TITLE).color(p.tx).truncate().cursor(Cursor::Pointer).on_press_tx(open))
         .child(text(meta(album, true)).font(BODY).color(p.tx3))
         .child(el().h(10.0))
@@ -183,7 +221,8 @@ pub(super) fn list_card(s: &App, a: usize, section: Option<usize>, p: &Palette) 
         .w_full()
         .padding(16.0)
         .radius(2.0)
-        .fill(p.bg2)
+        .fill(if s.is_selected(a) { p.bg2.mix(p.selected, 0.14) } else { p.bg2 })
+        .hover_group()
         .gap(14.0)
         .child(row().gap(18.0).items_start().child(art).child(head))
         .child(track_table(s, a, &format!("album{a}"), &s.views.active().columns, &s.views.active().widths, s.view_matches.as_ref(), &s.search_words, true, p));

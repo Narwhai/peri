@@ -2,6 +2,7 @@
 
 mod albums;
 mod artists;
+mod bulk;
 mod collab;
 mod details;
 mod filters;
@@ -105,6 +106,7 @@ pub fn view(s: &App, cx: &mut Cx<App>) -> El {
     details::details_dialog(s, &p, &kit, &mut layer);
     let height = window.map_or(640.0, |[_, h]| h / zoom);
     property_manager::dialog(s, &p, &kit, &mut layer, height);
+    bulk::dialog(s, &p, &kit, &mut layer, height);
     picture_picker::picture_picker(s, &p, &kit, &mut layer);
     queue::replace_dialog(s, &p, &kit, &mut layer);
     song_menu::song_menu(s, &kit, zoom, &mut layer);
@@ -130,7 +132,7 @@ fn page_row(s: &App, p: &Palette, cx: &mut Cx<App>, kit: &Kit, zoom: f32, layer:
         (None, None, None, None) if s.page == crate::app::Page::Settings => settings::settings_page(s, p, kit),
         (None, None, None, None) if s.page == crate::app::Page::Graph => graph::graph_page(s, p, kit, zoom, layer),
         (None, None, None, None) if s.page == crate::app::Page::Home => home::home_page(s, p),
-        (None, None, None, None) => list::list(s, p, cx),
+        (None, None, None, None) => bulk::with_bar(s, list::list(s, p, cx), p),
     };
     let shown = s.queue_shown.then(|| queue::panel(s, p));
     if s.queue_pinned {

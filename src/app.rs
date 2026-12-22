@@ -1,5 +1,6 @@
 //! The player's state and everything that changes it: library scans, playback, the queue.
 
+pub mod bulk;
 pub mod property_editor;
 pub mod property_manager;
 
@@ -240,6 +241,13 @@ pub struct App {
     pub properties: crate::properties::Properties,
     pub property_editor: Option<property_editor::PropertyEditor>,
     pub property_manager: Option<property_manager::Manager>,
+    /// The albums being selected in an album view; `None` while a press opens one.
+    pub selecting: Option<bulk::Selection>,
+    /// Bumped with the selection, so album cards know to redraw.
+    pub selection_version: u64,
+    /// The open form for changing a property on the selected albums.
+    pub bulk: Option<bulk::Bulk>,
+    pub bulk_done: Option<bulk::BulkDone>,
     /// Where a property field's last edit goes once its editor has closed: Rune still asks a
     /// field for its text after the handler that closed it.
     pub closed_input: TextEdit,
@@ -510,6 +518,10 @@ impl App {
             properties,
             property_editor: None,
             property_manager: None,
+            selecting: None,
+            selection_version: 0,
+            bulk: None,
+            bulk_done: None,
             closed_input: TextEdit::new(""),
             note_unsaved: None,
             album_index: Vec::new(),
@@ -858,6 +870,9 @@ impl App {
 
     /// Re-evaluates the active view over the library.
     pub fn refilter(&mut self) {
+        if self.selecting.is_some() && self.mode() != Mode::Albums {
+            self.stop_selecting();
+        }
         self.search_words = self.view_search.text.split_whitespace().map(str::to_lowercase).collect();
         let words = &self.search_words;
         let view = self.views.active();
@@ -2806,6 +2821,14 @@ pub fn on_key(s: &mut App, ev: &KeyEvent, tx: &mut Tx) -> bool {
     // Escape closes the floating queue panel first; a docked one stays until its button hides it.
     if ev.key == Key::Escape && s.queue_shown && !s.queue_pinned {
         s.queue_shown = false;
+        return true;
+    }
+    if ev.key == Key::Escape && s.can_select() && s.selecting.is_some() {
+        s.stop_selecting();
+        return true;
+    }
+    if ev.is_command('a') && s.can_select() {
+        s.select_all_albums();
         return true;
     }
     if ev.key == Key::Escape && s.page == Page::Search {

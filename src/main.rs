@@ -39,6 +39,8 @@ mod album_ui_tests;
 #[cfg(test)]
 mod artist_ui_tests;
 #[cfg(test)]
+mod bulk_ui_tests;
+#[cfg(test)]
 mod table_ui_tests;
 #[cfg(test)]
 mod toolbar_ui_tests;
@@ -338,6 +340,22 @@ fn scene_properties(s: &mut App) {
     }
 }
 
+/// Three albums selected: one with a season and a tag, one tagged, one with neither.
+fn scene_bulk(s: &mut App) {
+    album_view(s, Layout::Grid);
+    let season = s.properties.define(None, "Season", query::property::Kind::Text).unwrap();
+    let tags = s.named_property("Tags").unwrap();
+    for (a, field, value) in [(0, season, "Winter"), (0, tags, "Live"), (1, season, "Summer"), (1, tags, "On repeat")] {
+        s.open_properties(a);
+        s.edit_property(app::property_editor::Edit::Values(field));
+        s.change_property(value, false);
+    }
+    s.property_editor = None;
+    for a in 0..3 {
+        s.select_album(a, None, false);
+    }
+}
+
 /// A note of a few paragraphs, open for writing.
 fn scene_notes(s: &mut App) {
     scene_properties(s);
@@ -523,6 +541,28 @@ fn main() {
             ("property-notes-manager", |s| {
                 scene_notes(s);
                 s.manage_property(s.named_property("Listening notes").unwrap());
+            }),
+            ("bulk-select", |s| {
+                scene_bulk(s);
+            }),
+            ("bulk-preview", |s| {
+                scene_bulk(s);
+                s.open_bulk();
+                s.pick_bulk_property(s.named_property("Season").unwrap());
+                s.accept_bulk_value(Some("Summer".into()));
+            }),
+            ("bulk-list", |s| {
+                scene_bulk(s);
+                s.open_bulk();
+                s.pick_bulk_property(s.named_property("Tags").unwrap());
+                s.accept_bulk_value(Some("On repeat".into()));
+            }),
+            ("bulk-done", |s| {
+                scene_bulk(s);
+                s.open_bulk();
+                s.pick_bulk_property(s.named_property("Season").unwrap());
+                s.accept_bulk_value(Some("Summer".into()));
+                s.apply_bulk();
             }),
             ("property-swap", |s| {
                 scene_properties(s);

@@ -248,12 +248,12 @@ fn add_row(s: &App, editor: &PropertyEditor, p: &Palette, kit: &Kit) -> El {
         .child(el().w(REMOVE))
 }
 
-fn menu(rows: El, anchor: &str, width: f32, kit: &Kit) -> El {
+pub(super) fn menu(rows: El, anchor: &str, width: f32, kit: &Kit) -> El {
     let body = col().key("property-menu").preserve_focus_on_press(true).w(width).max_h(228.0).min_h(0.0).padding(4.0).child(popover::fit_scroll(rows));
     popover::anchored(kit, popover::raised(kit, body, 8.0), anchor, Placement::BottomStart, 4.0)
 }
 
-fn option(key: String, label: &str, selected: bool, p: &Palette) -> El {
+pub(super) fn option(key: String, label: &str, selected: bool, p: &Palette) -> El {
     let mut item = row()
         .key(key)
         .grow(1.0)
