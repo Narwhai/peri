@@ -19,6 +19,12 @@ const CARD_SIZE_W: f32 = 860.0;
 /// Below this one "Set as default", beside the slider, is only its icon.
 const DEFAULT_LABEL_W: f32 = 1450.0;
 const GAP: f32 = 12.0;
+const PAD: f32 = 12.0;
+/// The view search's width with room to spare, and beside icon-only buttons.
+const SEARCH_W: f32 = 220.0;
+const SEARCH_COMPACT_W: f32 = 180.0;
+/// How narrow the view search gets to stay centred: its placeholder still fits.
+const SEARCH_MIN_W: f32 = 140.0;
 /// The width of a row's grip, or of the empty slot that keeps rows without one aligned.
 pub(super) const GRIP_W: f32 = 18.0;
 
@@ -99,31 +105,33 @@ pub(super) fn toolbar(s: &App, width: Option<f32>, p: &Palette, cx: &mut Cx<App>
         }));
     }
 
-    // Equal shares of the room centre the search. Neither side goes under its own width: past
-    // that the search drifts towards the narrower side, then shrinks.
+    // Equal shares of the room centre the search. It narrows to stay there when a side is long.
+    // Neither side goes under its own width: past that the search drifts towards the narrower
+    // side, then shrinks.
     let [left_w, right_w] = ["toolbar-view", "toolbar-tools"].map(|key| cx.layout_size(key).map_or(0.0, |[w, _]| w));
+    let search_w = width.map_or(SEARCH_W, |w| w - 2.0 * (PAD + left_w.max(right_w) + GAP)).clamp(SEARCH_MIN_W, if compact { SEARCH_COMPACT_W } else { SEARCH_W });
     row()
         .key("toolbar")
         .w_full()
         .h(BAR_H)
-        .px(12.0)
+        .px(PAD)
         .gap(GAP)
         .center_y()
         .fill(p.bg)
         .border_bottom(p)
         .child(row().grow(1.0).min_w(left_w).child(left))
-        .children(library.then(|| view_search(s, compact, kit)))
+        .children(library.then(|| view_search(s, search_w, kit)))
         .child(row().grow(1.0).min_w(right_w).justify_end().child(right))
 }
 
-/// The view search box: filters the active view by the title and its columns. Narrower when
-/// `compact`, and shrinks rather than push the other controls out.
-fn view_search(s: &App, compact: bool, kit: &Kit) -> El {
+/// The view search box: filters the active view by the title and its columns. Shrinks
+/// under `width` rather than push the other controls out.
+fn view_search(s: &App, width: f32, kit: &Kit) -> El {
     TextInput::new(&s.view_search)
         .placeholder("Search view")
         .label("Search view")
         .leading_icon(&rune_kit::glyphs::SEARCH)
-        .width(Some(if compact { 180.0 } else { 220.0 }))
+        .width(Some(width))
         .clear_button()
         .on_edit(|s: &mut App| &mut s.view_search)
         .on_change(|s: &mut App, _tx| s.refilter())

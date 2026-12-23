@@ -427,6 +427,23 @@ fn the_view_search_is_centred_between_the_view_and_the_tools_that_shape_it() {
 }
 
 #[test]
+fn the_view_search_narrows_to_stay_centred_at_the_default_window_size() {
+    let mut rt = runtime();
+    rt.update(|s, _| {
+        s.views.active_mut().name = "All my albums".into();
+        s.views.active_mut().set_mode(crate::query::property::Mode::Albums);
+        s.set_card_size(200.0, true);
+        s.views_changed();
+    });
+    settle(&mut rt);
+    assert!(rt.find("card-size-default").is_some(), "the default button shows");
+    let off = toolbar_spread(&rt, 980.0, &["views", "mode", "play-view", "view-search", "filter", "sort", "group", "card-size-control", "layout"]);
+    let search = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("view-search")).unwrap().rect;
+    assert!(off < 1.0, "{off} off centre, {search:?}");
+    assert!((140.0..180.0).contains(&search[2]), "narrowed: {search:?}");
+}
+
+#[test]
 fn long_names_and_labels_give_way_before_the_toolbar_overflows() {
     use crate::query::view::{GroupBy, Sort};
     for width in [720.0, 860.0, 980.0, 1200.0, 1320.0, 1400.0, 1450.0, 1900.0] {
