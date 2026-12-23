@@ -17,6 +17,9 @@ use crate::query::view::Widths;
 pub(super) const CARD_GAP: f32 = 18.0;
 /// Card height below the cover: title, meta and artist lines.
 const CARD_TEXT_H: f32 = 70.0;
+const CARD_PAD: f32 = 8.0;
+/// The room a card's text needs for "Album  •  2024  •  12 tracks".
+const CARD_COUNT_W: f32 = 140.0;
 const LIST_COVER: f32 = 132.0;
 const TRACK_ROW_H: f32 = 34.0;
 const PAGE_COVER: f32 = 232.0;
@@ -55,15 +58,25 @@ pub fn grid_row_h(width: f32, columns: usize) -> f32 {
 
 /// "EP • 2024 • 4 tracks • 12:08", skipping what isn't known.
 fn meta(a: &Album, with_length: bool) -> String {
-    let mut parts = vec![a.release_types.summary()];
-    if let Some(y) = a.year {
-        parts.push(y.to_string());
-    }
+    let mut parts = vec![type_and_year(a)];
     parts.push(plural(a.tracks.len(), "track"));
     if with_length && a.duration > 0.0 {
         parts.push(clock(a.duration));
     }
     parts.join("  •  ")
+}
+
+/// "EP • 2024".
+fn type_and_year(a: &Album) -> String {
+    let year = a.year.map(|y| y.to_string());
+    std::iter::once(a.release_types.summary()).chain(year).collect::<Vec<_>>().join("  •  ")
+}
+
+/// A grid card's line in `width` points: the track count goes when it would be cut short. On
+/// small cards it goes from all of them, so neighbours read alike.
+fn card_meta(a: &Album, width: f32) -> String {
+    let whole = meta(a, false);
+    if width >= CARD_COUNT_W && rune::text::measure(&whole, &[], SMALL, None).0 <= width { whole } else { type_and_year(a) }
 }
 
 /// The album's artist line ("Armand Hammer & The Alchemist"), each act's name opening its page.
@@ -157,7 +170,7 @@ fn grid_card(s: &App, a: usize, section: Option<usize>, w: f32, p: &Palette) -> 
         .key(album_key(a, section))
         .w(w)
         .gap(4.0)
-        .padding(8.0)
+        .padding(CARD_PAD)
         .radius(2.0)
         .fill(if selected { p.selected.alpha(0.18) } else { p.bg.alpha(0.0) })
         .hover(p.ui.alpha(0.3))
@@ -171,7 +184,7 @@ fn grid_card(s: &App, a: usize, section: Option<usize>, w: f32, p: &Palette) -> 
         .child(art)
         .child(el().h(6.0))
         .child(title)
-        .child(text(meta(album, false)).font(SMALL).color(p.tx3).truncate())
+        .child(text(card_meta(album, w - 2.0 * CARD_PAD)).key("meta").font(SMALL).color(p.tx3).truncate())
         .child(marked(card_artist(s, album, p), album.artist_name(), &s.search_words, p).key("artist").font(SMALL).truncate())
 }
 

@@ -141,6 +141,31 @@ fn dragging_the_card_size_grows_the_cards_and_leaves_the_gaps_alone() {
 }
 
 #[test]
+fn small_cards_leave_out_the_track_count_and_no_card_cuts_it_short() {
+    let prefs = Prefs::new("meta");
+    let mut rt = runtime(prefs.store());
+    let song = |n: usize| {
+        let mut t = crate::library::Track { path: format!("/m/{n:02}.flac").into(), title: format!("Song {n}"), album: Some(format!("Album {}", n / 12)), artists: vec!["Ann".into()], year: Some(2024), ..Default::default() };
+        if n / 12 == 1 {
+            t.release_types = crate::album::ReleaseTypes::parse(["compilation", "remix"].into_iter(), None);
+        }
+        t
+    };
+    rt.update(|s, _| s.set_library((0..24).map(song).collect(), false));
+    album_grid(&mut rt);
+    let mut lines = |at: f32| {
+        slide_to(&mut rt, "card-size", at);
+        [0, 1].map(|a| {
+            let card = format!("/{}/", album_key(a, None));
+            rt.elements().into_iter().find(|e| e.key.as_deref() == Some("meta") && e.path.contains(&card)).and_then(|e| e.text).expect("a details line")
+        })
+    };
+    assert_eq!(lines(0.0), ["Album  •  2024", "Compilation, Remix  •  2024"]);
+    assert_eq!(lines(0.35), ["Album  •  2024  •  12 tracks", "Compilation, Remix  •  2024"], "the longer line has no room for it yet");
+    assert_eq!(lines(1.0), ["Album  •  2024  •  12 tracks", "Compilation, Remix  •  2024  •  12 tracks"]);
+}
+
+#[test]
 fn views_without_their_own_card_size_follow_the_default() {
     let prefs = Prefs::new("default");
     let mut rt = runtime(prefs.store());
