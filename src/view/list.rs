@@ -45,7 +45,7 @@ pub(super) fn list(s: &App, p: &Palette, cx: &mut Cx<App>) -> El {
     let pad = if grid { GRID_PX } else { LIST_PX };
     let width = cx.layout_with("tracks", |r| (r[2] / 4.0).round() * 4.0).unwrap_or(960.0) - 2.0 * pad;
     let estimate = match (albums, grid) {
-        (_, true) => grid_row_h(width, s.card_size()),
+        (_, true) => grid_row_h(width, s.columns),
         (true, false) => 520.0,
         (false, _) => ROW_H,
     };

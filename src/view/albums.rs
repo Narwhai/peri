@@ -37,14 +37,20 @@ pub fn columns_for(width: f32, size: f32) -> usize {
     (((width + CARD_GAP) / (size + CARD_GAP)).floor() as usize).max(1)
 }
 
-/// Grid card width: the view's card size, narrower only when the list is.
-fn card_w(width: f32, size: f32) -> f32 {
-    size.min(width).floor()
+/// How many columns bring the album grid's cards closest to `size` once they fill `width`.
+pub fn grid_columns(width: f32, size: f32) -> usize {
+    (((width + CARD_GAP) / (size + CARD_GAP)).round() as usize).max(1)
+}
+
+/// Grid card width: `columns` cards and the gaps between them fill the list's inner width.
+fn card_w(width: f32, columns: usize) -> f32 {
+    let columns = columns.max(1) as f32;
+    (width - CARD_GAP * (columns - 1.0)) / columns
 }
 
 /// The height a grid row takes, for the list's row estimate.
-pub fn grid_row_h(width: f32, size: f32) -> f32 {
-    card_w(width, size) + CARD_TEXT_H + CARD_GAP + 16.0
+pub fn grid_row_h(width: f32, columns: usize) -> f32 {
+    card_w(width, columns) + CARD_TEXT_H + CARD_GAP + 16.0
 }
 
 /// "EP • 2024 • 4 tracks • 12:08", skipping what isn't known.
@@ -106,13 +112,9 @@ pub(super) fn song_cover(s: &App, key: String, i: usize, size: f32, p: &Palette)
 
 /// A row of grid cards; `width` is the list's inner width.
 pub(super) fn grid_row(s: &App, start: usize, section: Option<usize>, width: f32, p: &Palette) -> El {
-    let columns = s.columns.max(1);
-    // Narrower only while the column count catches up with a resize.
-    let fit = ((width - CARD_GAP * (columns as f32 - 1.0)) / columns as f32).floor();
-    let w = card_w(width, s.card_size()).min(fit);
-    // Cards keep their size; what's left of the width spreads between them.
-    let gap = if columns > 1 { ((width - w * columns as f32) / (columns as f32 - 1.0)).max(CARD_GAP) } else { CARD_GAP };
-    let mut r = row().key(grid_key(start, section)).w_full().gap(gap).pb(CARD_GAP).items_start();
+    // The cards take all the width, so the card size shows in them and the gaps stay put.
+    let w = card_w(width, s.columns);
+    let mut r = row().key(grid_key(start, section)).w_full().gap(CARD_GAP).pb(CARD_GAP).items_start();
     for &a in s.grid_albums(start, section) {
         r = r.child(grid_card(s, a, section, w, p));
     }

@@ -350,7 +350,7 @@ fn discovery_block(s: &App, p: &Palette) -> El {
 
 /// The Discover grid: `albums` as up to `ROWS` full rows of `CARD_W` cards, as many to a row as
 /// fit the block's width, each row flush with both edges by spreading what's left of the width
-/// into the gaps, as the Library grid does. Only a list shorter than one row leaves a row part
+/// into the gaps. Only a list shorter than one row leaves a row part
 /// full. Cards are keyed `{key}{album}`, rows `{wall}-row{n}`.
 fn card_rows(s: &App, wall: String, key: &str, albums: &[usize], p: &Palette) -> El {
     let width = Some(s.discover_width.get()).filter(|&w| w > 0.0).unwrap_or(DISCOVER_W);

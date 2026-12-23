@@ -908,7 +908,7 @@ impl App {
         self.view_matches = matches;
         // Views size their grid cards differently.
         if let Some(width) = self.grid_width {
-            self.columns = crate::view::columns_for(width, self.card_size());
+            self.columns = crate::view::grid_columns(width, self.card_size());
         }
         self.rebuild_rows();
     }
@@ -1933,10 +1933,10 @@ impl App {
         self.fit_columns();
     }
 
-    /// Fits as many columns across the grid as covers of the active view's card size allow.
+    /// Fits the columns that bring the grid's cards closest to the active view's card size.
     fn fit_columns(&mut self) {
         let Some(width) = self.grid_width else { return };
-        let columns = crate::view::columns_for(width, self.card_size());
+        let columns = crate::view::grid_columns(width, self.card_size());
         if columns != self.columns {
             self.columns = columns;
             self.rebuild_rows();

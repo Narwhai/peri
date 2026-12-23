@@ -85,7 +85,7 @@ fn the_card_size_slider_resizes_cards_and_refits_the_columns() {
     assert_eq!(rt.state.card_size(), CARD_SIZE_DEFAULT);
     let small_columns = rt.state.columns;
     let small = rect_of(&rt, &album_key(0, None))[2];
-    assert!((small - CARD_SIZE_DEFAULT).abs() < 1.0, "cards are the default size, got {small}");
+    assert!((small - CARD_SIZE_DEFAULT).abs() < 20.0, "cards are about the default size, got {small}");
 
     slide_to(&mut rt, "card-size", 1.0);
     let large = rt.state.card_size();
@@ -93,7 +93,7 @@ fn the_card_size_slider_resizes_cards_and_refits_the_columns() {
     assert_eq!(rt.state.views.active().card_size, Some(large), "the view keeps its own size");
     assert!(rt.state.columns < small_columns, "bigger cards fit fewer columns: {} vs {small_columns}", rt.state.columns);
     let wide = rect_of(&rt, &album_key(0, None))[2];
-    assert!((wide - large.floor()).abs() < 1.0, "cards follow the size: {wide} vs {large}");
+    assert!(wide > small * 1.5, "cards follow the size: {wide} vs {small}");
 
     slide_to(&mut rt, "card-size", 0.0);
     assert!(rt.state.card_size() < CARD_SIZE_MIN + 4.0);
@@ -102,6 +102,42 @@ fn the_card_size_slider_resizes_cards_and_refits_the_columns() {
     // Saved with the view.
     let reopened = runtime(prefs.store());
     assert_eq!(reopened.state.views.active().card_size, rt.state.views.active().card_size);
+}
+
+#[test]
+fn dragging_the_card_size_grows_the_cards_and_leaves_the_gaps_alone() {
+    let prefs = Prefs::new("drag");
+    let mut rt = runtime(prefs.store());
+    let song = |n: usize| crate::library::Track { path: format!("/m/{n}.flac").into(), title: format!("Song {n}"), album: Some(format!("Album {n:02}")), artists: vec!["Ann".into()], ..Default::default() };
+    rt.update(|s, _| s.set_library((0..60).map(song).collect(), false));
+    album_grid(&mut rt);
+    for width in [980.0, 1550.0, 2400.0] {
+        rt.set_viewport((width, 900.0), 1.0);
+        settle(&mut rt);
+        let slider = rect_of(&rt, "card-size");
+        let (x, y) = (|at: f32| slider[0] + 1.0 + (slider[2] - 2.0) * at, slider[1] + slider[3] / 2.0);
+        rt.pointer_down(x(0.0), y);
+        let mut sizes: Vec<f32> = Vec::new();
+        for step in 0..=20 {
+            rt.pointer_move(x(step as f32 / 20.0), y);
+            settle(&mut rt);
+            let row = rect_of(&rt, "rows");
+            let cards: Vec<[f32; 4]> = (0..rt.state.columns).map(|a| rect_of(&rt, &album_key(a, None))).collect();
+            for pair in cards.windows(2) {
+                let gap = pair[1][0] - pair[0][0] - pair[0][2];
+                assert!((gap - 18.0).abs() < 0.6, "a gap of {gap} at {width}, {} columns", cards.len());
+            }
+            let end = cards.last().map(|c| c[0] + c[2]).unwrap();
+            assert!((end - (row[0] + row[2] - 16.0)).abs() < 3.0, "the row reaches the right edge: {end} of {row:?}");
+            if sizes.last().is_none_or(|w| (w - cards[0][2]).abs() > 0.5) {
+                sizes.push(cards[0][2]);
+            }
+        }
+        rt.pointer_up(x(1.0), y);
+        settle(&mut rt);
+        assert!(sizes.is_sorted(), "cards only grow: {sizes:?}");
+        assert!(sizes.len() >= 5 && sizes.last().unwrap() > &(sizes[0] * 2.0), "in several steps at {width}: {sizes:?}");
+    }
 }
 
 #[test]

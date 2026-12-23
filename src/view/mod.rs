@@ -33,7 +33,9 @@ use crate::icons;
 use crate::library::Track;
 use crate::palette::Palette;
 
+#[cfg(test)]
 pub use albums::columns_for;
+pub use albums::grid_columns;
 pub use table::fits as column_fits;
 
 const ROW_H: f32 = 44.0;

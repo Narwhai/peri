@@ -45,6 +45,8 @@ only version source; a release tag is that version exactly (`0.1.0`, no `v`).
 
 ### Fixed
 
+- The album grid's card size slider resizes the covers instead of mostly changing the gaps between
+  them. Rows still reach both edges.
 - Releases with one tag per release type are recognised as compilations; only the first was read.
 - Song details shows lyrics stored only in the unsynced lyrics tag.
 

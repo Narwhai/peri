@@ -92,7 +92,8 @@ fn default_covers() -> bool {
     true
 }
 
-/// Album grid card sizes: the cover width cards aim for, in points.
+/// Album grid card sizes: the width cards aim for, in points. They take the width of the
+/// nearest whole number of columns.
 pub const CARD_SIZE_MIN: f32 = 120.0;
 pub const CARD_SIZE_MAX: f32 = 320.0;
 pub const CARD_SIZE_DEFAULT: f32 = 168.0;
