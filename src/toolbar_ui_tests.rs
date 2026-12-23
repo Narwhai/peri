@@ -104,7 +104,7 @@ fn building_a_filter_from_the_popover_narrows_the_list() {
     assert_eq!((c.property, c.op, c.value.as_str()), (Property::Year, Operator::Ge, "2020"));
     assert_eq!(titles(&rt), ["Mary", "Change", "New Jeans", "Super Shy", "ETA", "Cool With You"]);
     assert_eq!(rt.elements().into_iter().find(|e| e.key.as_deref() == Some("filter")).and_then(|e| e.label).as_deref(), Some("1 filter"));
-    assert_eq!(result_count(&rt), "6 songs");
+    assert_eq!(result_count(&rt), "6 Songs");
 }
 
 fn result_count(rt: &Runtime<App>) -> String {
@@ -112,11 +112,11 @@ fn result_count(rt: &Runtime<App>) -> String {
 }
 
 #[test]
-fn the_toolbar_counts_the_views_songs_or_albums() {
+fn the_toolbar_counts_the_views_songs_or_releases() {
     let mut rt = runtime();
-    assert_eq!(result_count(&rt), "13 songs");
+    assert_eq!(result_count(&rt), "13 Songs");
     click(&mut rt, "albums");
-    assert_eq!(result_count(&rt), format!("{} albums", rt.state.shown_albums.len()));
+    assert_eq!(result_count(&rt), format!("{} Releases", rt.state.shown_albums.len()));
 }
 
 #[test]
@@ -161,7 +161,7 @@ fn play_is_disabled_while_the_view_is_empty() {
     rt.key(KeyEvent { key: Key::Escape, mods: Mods::default() });
     settle(&mut rt);
     assert!(rt.state.filtered.is_empty());
-    assert_eq!(result_count(&rt), "0 songs");
+    assert_eq!(result_count(&rt), "0 Songs");
     assert!(rt.find("play-view").is_some(), "shown, though disabled");
     click(&mut rt, "play-view");
     assert_eq!(rt.state.current, None);
@@ -349,7 +349,7 @@ fn the_view_search_narrows_songs_by_title_and_shown_columns_and_play_plays_them(
     let mut rt = runtime();
     search_view(&mut rt, "laraaji");
     assert_eq!(sorted(titles(&rt)), ["Change", "Mary", "Meditation #1", "The Dance #1", "The Dance #2"], "artist is a shown column");
-    assert_eq!(result_count(&rt), "5 songs");
+    assert_eq!(result_count(&rt), "5 Songs");
     let expected = rt.state.filtered.clone();
     click(&mut rt, "play-view");
     let mut played = vec![rt.state.current.expect("playing")];
@@ -365,7 +365,7 @@ fn the_view_search_ignores_properties_not_in_the_columns_until_they_are_shown() 
     let mut rt = runtime();
     search_view(&mut rt, "ambient");
     assert!(rt.state.filtered.is_empty(), "Genre isn't a shown column");
-    assert_eq!(result_count(&rt), "0 songs");
+    assert_eq!(result_count(&rt), "0 Songs");
     rt.update(|s, _| {
         s.views.active_mut().columns.push(Property::Genre);
         s.refilter();
@@ -440,7 +440,7 @@ fn the_view_search_narrows_to_stay_centred_at_the_default_window_size() {
     let off = toolbar_spread(&rt, 980.0, &["views", "mode", "play-view", "view-search", "filter", "sort", "group", "card-size-control", "layout"]);
     let search = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("view-search")).unwrap().rect;
     assert!(off < 1.0, "{off} off centre, {search:?}");
-    assert!((140.0..180.0).contains(&search[2]), "narrowed: {search:?}");
+    assert!((130.0..180.0).contains(&search[2]), "narrowed: {search:?}");
 }
 
 #[test]
@@ -546,7 +546,7 @@ fn the_view_search_in_an_album_list_shows_only_albums_with_matching_songs_and_th
     assert_eq!(rt.state.shown_albums, [dance], "only the album with the Dance songs");
     assert_eq!(sorted(titles(&rt)), ["The Dance #1", "The Dance #2"], "filtered holds the matching songs only");
     assert_eq!(card_track_keys(&rt, "Day of Radiance"), [format!("t{}", rt.state.filtered[0]), format!("t{}", rt.state.filtered[1])]);
-    assert_eq!(result_count(&rt), "1 album");
+    assert_eq!(result_count(&rt), "1 Release");
     assert!(rt.find(&format!("t{}", rt.state.tracks().iter().position(|t| t.title == "Meditation #1").expect("a song"))).is_none(), "the other songs are unlisted");
 }
 

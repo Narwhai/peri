@@ -24,7 +24,7 @@ const PAD: f32 = 12.0;
 const SEARCH_W: f32 = 220.0;
 const SEARCH_COMPACT_W: f32 = 180.0;
 /// How narrow the view search gets to stay centred: its placeholder still fits.
-const SEARCH_MIN_W: f32 = 140.0;
+const SEARCH_MIN_W: f32 = 130.0;
 /// The width of a row's grip, or of the empty slot that keeps rows without one aligned.
 pub(super) const GRIP_W: f32 = 18.0;
 
@@ -36,7 +36,7 @@ pub(super) fn toolbar(s: &App, width: Option<f32>, p: &Palette, cx: &mut Cx<App>
     let library = s.page == crate::app::Page::Library;
     let compact = width.is_some_and(|w| w < COMPACT_W);
     // The view's name gives way before the controls do.
-    let name_w = width.map_or(260.0, |w| (w - if compact { 760.0 } else { 1090.0 }).clamp(80.0, 260.0));
+    let name_w = width.map_or(260.0, |w| (w - if compact { 760.0 } else { 1100.0 }).clamp(80.0, 260.0));
     let views = views_menu(s, name_w, p, kit, layer);
     let sort_label = match view.sorts.len() {
         0 => "Sort".to_string(),
@@ -77,7 +77,7 @@ pub(super) fn toolbar(s: &App, width: Option<f32>, p: &Palette, cx: &mut Cx<App>
     // Play is last, so its count changing width moves nothing else.
     let left = row()
         .key("toolbar-view")
-        .gap(8.0)
+        .gap(6.0)
         .center_y()
         .child(views)
         .child(mode)
@@ -155,11 +155,11 @@ fn view_search(s: &App, width: f32, kit: &Kit) -> El {
         .min_w(80.0)
 }
 
-/// How many songs, or albums in an album view, the active view shows, as a button that
-/// plays them from the first, in the view's order. Dimmed while the view shows none. It has no
-/// fill at rest: the count belongs to the view's name more than to the tools.
+/// How many songs, or releases in an album view, the active view shows, as a button that
+/// plays them from the first, in the view's order. Dimmed while the view shows none. An
+/// outline sets it apart from the filled tools, which shape the view rather than play it.
 fn play_view_button(s: &App, albums: bool, p: &Palette) -> El {
-    let count = if albums { plural(s.shown_albums.len(), "album") } else { plural(s.filtered.len(), "song") };
+    let count = if albums { plural(s.shown_albums.len(), "Release") } else { plural(s.filtered.len(), "Song") };
     let empty = s.filtered.is_empty();
     let ink = if empty { p.tx3 } else { p.accent };
     let button = row()
@@ -169,6 +169,7 @@ fn play_view_button(s: &App, albums: bool, p: &Palette) -> El {
         .gap(6.0)
         .center_y()
         .radius(4.0)
+        .border(1.0, ink.alpha(0.6))
         .role("button")
         .label(format!("Play {count}"))
         .disabled(empty)

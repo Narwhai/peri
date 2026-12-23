@@ -192,7 +192,7 @@ within one property share the first assigned spelling. Headless scenes use an in
 A view is a saved query over the library: a filter, sorts and an optional grouping (the design follows Obsidian's [Bases](https://help.obsidian.md/bases/views)). By default a view lists every song in a flat list. Change it from the toolbar under the header:
 
 - **Views** (top left): create, rename (double-click or ✎), duplicate, delete and switch views. Each view keeps its own filter, sorts and grouping. ▶ plays a view without opening it.
-- **Play** (▶ and the song or album count, after Songs/Albums): plays the view's songs in its order, collapsed groups included; an album view plays its albums' songs album by album. It's dimmed while the view is empty.
+- **Play** (▶ and the song or release count, after Songs/Albums): plays the view's songs in its order, collapsed groups included; an album view plays its albums' songs album by album. It's dimmed while the view is empty.
 - **Search view** (middle): narrows the view to what matches the title or one of its columns.
 - **Filter, Sort, Group and Columns** (right) shape the view. Below 1200 points wide they show only their icons, with the full label as a tooltip.
 - **Sort:** add several sorts and reorder them with ↑. Each sorts A→Z / 0→9 / old→new or the reverse. Songs missing a value always go last.
