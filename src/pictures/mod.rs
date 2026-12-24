@@ -249,8 +249,8 @@ enum PickerMsg {
 
 /// A finished import: whose, from what, and the JPEG to store or why there's none.
 type Done = (Target, Origin, Result<Vec<u8>, String>);
-/// The reader's jobs (cache key, what to read) and answers (key, shrunk RGBA if it decoded).
-type Reads = (Sender<(String, ReadFrom)>, Receiver<(String, Option<(u32, u32, Vec<u8>)>)>);
+/// The reader's jobs (cache key, what to read) and answers (key, the picture if it decoded).
+type Reads = (Sender<(String, ReadFrom)>, Receiver<(String, Option<Image>)>);
 
 pub struct ArtistPictures {
     /// The data folder; `None` keeps pictures in memory (tests, headless runs).
@@ -261,7 +261,8 @@ pub struct ArtistPictures {
     /// Pictures by file, when there's no data folder.
     memory: HashMap<String, Arc<[u8]>>,
     cache: RefCell<Inner<String>>,
-    images: ImageCache,
+    /// Shared with the reader, as [`crate::covers::Covers`] shares its own with its workers.
+    images: Arc<ImageCache>,
     /// Reads and shrinks pictures off the UI thread; `None` reads them as asked.
     reads: Option<Reads>,
     /// Imports run on their own threads once there's a waker; else on the calling one.
@@ -300,7 +301,7 @@ impl ArtistPictures {
             unreadable: error.is_some(),
             memory: HashMap::new(),
             cache: RefCell::new(Inner::new(CAPACITY)),
-            images: ImageCache::new(Arc::new(|| {})),
+            images: Arc::new(ImageCache::new(Arc::new(|| {}))),
             reads: None,
             waker: None,
             imports: channel(),
@@ -320,10 +321,12 @@ impl ArtistPictures {
     pub fn start(&mut self, waker: Waker) {
         let (jobs, inbox) = channel::<(String, ReadFrom)>();
         let (outbox, done) = channel();
-        let wake = waker.clone();
+        self.images = Arc::new(ImageCache::new(waker.clone()));
+        let (wake, images) = (waker.clone(), self.images.clone());
         let spawned = std::thread::Builder::new().name("artist-pictures".into()).spawn(move || {
             for (key, from) in inbox {
-                if outbox.send((key, from.thumb())).is_err() {
+                let image = from.thumb().map(|(w, h, rgba)| images.rgba(w, h, rgba));
+                if outbox.send((key, image)).is_err() {
                     return;
                 }
                 wake();
@@ -346,7 +349,6 @@ impl ArtistPictures {
         if spawned.is_ok() {
             self.lookup_worker = Some((jobs, done));
         }
-        self.images = ImageCache::new(waker.clone());
         self.waker = Some(waker);
     }
 
@@ -397,7 +399,12 @@ impl ArtistPictures {
                 self.cache.borrow_mut().touch(&key);
                 Some(image).filter(|i| i.error().is_none())
             }
-            Some((Slot::Pending | Slot::Missing, _)) => None,
+            // In use like any other, as for covers.
+            Some((Slot::Missing, _)) => {
+                self.cache.borrow_mut().touch(&key);
+                None
+            }
+            Some((Slot::Pending, _)) => None,
             None => match &self.reads {
                 Some((jobs, _)) => {
                     self.cache.borrow_mut().slots.insert(key.clone(), (Slot::Pending, 0));
@@ -585,7 +592,7 @@ impl ArtistPictures {
         let Some((_, done)) = &self.reads else { return looked };
         let arrived: Vec<(String, Slot)> = done
             .try_iter()
-            .map(|(file, thumb)| (file, thumb.map_or(Slot::Missing, |(w, h, rgba)| Slot::Ready(self.images.rgba(w, h, rgba)))))
+            .map(|(file, image)| (file, image.map_or(Slot::Missing, Slot::Ready)))
             .collect();
         let any = !arrived.is_empty();
         if any {
@@ -1001,5 +1008,37 @@ mod tests {
         assert!(from_text("hello there").is_none());
         assert!(from_text("https://a b").is_none());
         assert!(from_text("/nowhere/at/all.png").is_none(), "a path to nothing");
+    }
+
+    #[test]
+    fn the_reader_delivers_pictures_and_says_which_it_cannot_read() {
+        let (mut pictures, _) = ArtistPictures::open(None, Arc::new(no_downloads));
+        pictures.start(Arc::new(|| {}));
+        for (key, bytes) in [("good", png(960, 960, [10, 20, 30, 255])), ("bad", b"not an image".to_vec())] {
+            assert!(pictures.cached(key.into(), ReadFrom::Bytes(bytes.into())).is_none(), "still being read");
+        }
+        let slot = |pictures: &ArtistPictures, key: &str| pictures.cache.borrow().slots[key].0.clone();
+        for _ in 0..1000 {
+            pictures.drain();
+            if !["good", "bad"].iter().any(|key| matches!(slot(&pictures, key), Slot::Pending)) {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        let Slot::Ready(image) = slot(&pictures, "good") else { panic!("the picture didn't arrive") };
+        image.wait().unwrap();
+        assert_eq!(image.pixels().size(), (THUMB_PX, THUMB_PX));
+        assert!(matches!(slot(&pictures, "bad"), Slot::Missing));
+    }
+
+    #[test]
+    fn an_unreadable_picture_in_view_is_not_read_again() {
+        let (pictures, _) = ArtistPictures::open(None, Arc::new(no_downloads));
+        for n in 0..CAPACITY {
+            pictures.cache.borrow_mut().arrive(format!("{n}"), Slot::Missing);
+        }
+        assert!(pictures.cached("0".into(), ReadFrom::Bytes(Arc::from(&b""[..]))).is_none());
+        pictures.cache.borrow_mut().arrive("another".into(), Slot::Missing);
+        assert!(pictures.cache.borrow().slots.contains_key("0"), "the oldest, but in view");
     }
 }
