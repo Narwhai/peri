@@ -859,3 +859,25 @@ fn a_window_reads_the_details_file_in_the_background_and_poll_delivers_it() {
     assert!(keys.iter().any(|k| k == "details-error"));
     assert!(!keys.iter().any(|k| k == "details-reading"));
 }
+
+#[test]
+fn input_during_playback_does_not_add_tick_timers() {
+    let mut rt = runtime(true);
+    rt.update(|s, tx| s.play_index(0, tx));
+    // Each key polls between ticks; none of those polls may start a tick timer of its own.
+    for _ in 0..6 {
+        rt.key(KeyEvent { key: Key::Text("m".into()), mods: Mods::default() });
+        rt.frame(0.03);
+    }
+    // Past the keys' own motion, step from wake to wake for a second.
+    settle(&mut rt);
+    settle(&mut rt);
+    let (mut elapsed, mut wakes) = (0.0, 0);
+    while elapsed < 1.0 {
+        let wait = rt.next_wake().expect("playback keeps a tick due").as_secs_f64();
+        rt.frame(wait);
+        elapsed += wait;
+        wakes += 1;
+    }
+    assert!((4..=6).contains(&wakes), "one 200 ms tick, but {wakes} wakes in a second");
+}

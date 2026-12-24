@@ -33,6 +33,9 @@ use crate::queue::{Entry, Queue, QueueReplace, Repeat, Rng};
 
 /// How often the view refreshes the playback position while a track plays.
 const TICK: Duration = Duration::from_millis(200);
+/// The tick's timer. Keyed, so asking again replaces it: `Tx::wake_after` would add another, and
+/// every poll between ticks (a key, a hover) would start one more that renews itself.
+const TICK_WAKE: rune::WakeKey = rune::WakeKey::new(1);
 /// The window's zoom range and keyboard step.
 pub const ZOOM_MIN: f32 = 0.5;
 pub const ZOOM_MAX: f32 = 2.0;
@@ -2310,7 +2313,7 @@ impl App {
                 if let Some(title) = title {
                     tx.set_title(title);
                 }
-                tx.wake_after(TICK);
+                tx.wake_after_key(TICK_WAKE, TICK);
                 self.listen = self.tracks.get(i).map(|t| Listen::new(t.duration));
                 if self.queue_shown {
                     self.follow_queue(tx);
@@ -2367,7 +2370,7 @@ impl App {
             if self.playing { engine.play() } else { engine.pause() }
         }
         if self.playing {
-            tx.wake_after(TICK);
+            tx.wake_after_key(TICK_WAKE, TICK);
         } else {
             self.save_queue();
         }
@@ -2752,7 +2755,7 @@ pub fn poll(s: &mut App, now: f64, tx: &mut Tx) -> bool {
             changed = true;
         }
         if s.playing {
-            tx.wake_after(TICK);
+            tx.wake_after_key(TICK_WAKE, TICK);
         }
     }
     changed |= s.poll_plays(now);
