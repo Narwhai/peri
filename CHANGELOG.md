@@ -48,6 +48,7 @@ only version source; a release tag is that version exactly (`0.1.0`, no `v`).
 - Playing music uses less than half the CPU it did: the playback position updates 5 times a second
   again, instead of up to once per screen refresh after a few key presses.
 - Scrolling albums stutters less while their covers load.
+- An album grid with many albums that have no cover no longer keeps redrawing while nothing changes.
 - The library appears sooner at launch and after a rescan: tags are read from several files at once.
 - The album grid's card size slider resizes the covers instead of mostly changing the gaps between
   them. Rows still reach both edges.

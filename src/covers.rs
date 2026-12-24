@@ -91,7 +91,13 @@ impl Covers {
                 self.inner.borrow_mut().touch(song);
                 Some(image)
             }
-            Some((Slot::Pending | Slot::Missing, _)) => None,
+            // In use like any other: evicted while in view, it would be asked for again, and each
+            // answer rebuilds the cards, which ask again, without end.
+            Some((Slot::Missing, _)) => {
+                self.inner.borrow_mut().touch(song);
+                None
+            }
+            Some((Slot::Pending, _)) => None,
             None => match &self.jobs {
                 Some(jobs) => {
                     self.inner.borrow_mut().slots.insert(song.clone(), (Slot::Pending, 0));
@@ -222,6 +228,18 @@ mod tests {
         inner.touch(&PathBuf::from("c"));
         inner.arrive(PathBuf::from("e"), Slot::Missing);
         assert_eq!(kept(&inner), ["c", "d", "e"]);
+    }
+
+    #[test]
+    fn songs_in_view_without_a_cover_are_not_asked_for_again() {
+        let covers = Covers { inner: RefCell::new(missing_slots(3, &["a", "b", "c"])), ..Covers::synchronous(Arc::new(|| {})) };
+        assert!(covers.get(&PathBuf::from("a")).is_none());
+        // Room is made for "d": "a" is the oldest, but in view, so "b" goes.
+        covers.inner.borrow_mut().arrive(PathBuf::from("d"), Slot::Missing);
+        assert_eq!(kept(&covers.inner.borrow()), ["a", "c", "d"]);
+        let generation = covers.generation();
+        assert!(covers.get(&PathBuf::from("a")).is_none());
+        assert_eq!(covers.generation(), generation, "nothing was read again");
     }
 
     #[test]
