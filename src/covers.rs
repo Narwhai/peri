@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
 
-use rune::{Image, ImageCache, Waker};
+use rune::{Image, ImageCache, ImageId, Waker};
 
 /// Cover edge in pixels for cards and lists: twice the largest card at 2× is ~440 px.
 pub const THUMB_PX: u32 = 480;
@@ -115,6 +115,17 @@ impl Covers {
                     image
                 }
             },
+        }
+    }
+
+    /// The cover `get` gives for `song`, without asking for it. Cards kept while it stays the same
+    /// check it whenever the view is built, which counts as a use: their covers are in view.
+    pub fn shown(&self, song: &PathBuf) -> Option<ImageId> {
+        let mut inner = self.inner.borrow_mut();
+        inner.touch(song);
+        match &inner.slots.get(song)?.0 {
+            Slot::Ready(image) => Some(image.id()),
+            Slot::Pending | Slot::Missing => None,
         }
     }
 
@@ -240,6 +251,25 @@ mod tests {
         let generation = covers.generation();
         assert!(covers.get(&PathBuf::from("a")).is_none());
         assert_eq!(covers.generation(), generation, "nothing was read again");
+    }
+
+    #[test]
+    fn a_shown_cover_is_its_own_songs_and_stays_while_checked() {
+        let covers = Covers { inner: RefCell::new(Inner::new(2)), ..Covers::synchronous(Arc::new(|| {})) };
+        let (a, b) = (song_beside("shown-a", Some(&png(8, 8))), song_beside("shown-b", Some(&png(9, 9))));
+        assert_eq!(covers.shown(&a), None, "not asked for yet");
+        let image = covers.get(&a).expect("a cover").id();
+        assert_eq!(covers.shown(&a), Some(image));
+        // Others arriving neither change it nor evict it, checked after each as a card in view does.
+        assert!(covers.get(&b).is_some_and(|other| other.id() != image));
+        for other in ["c", "d", "e"] {
+            assert_eq!(covers.shown(&a), Some(image));
+            covers.inner.borrow_mut().arrive(PathBuf::from(other), Slot::Missing);
+        }
+        assert_eq!(covers.shown(&a), Some(image));
+        for song in [a, b] {
+            std::fs::remove_dir_all(song.parent().unwrap()).unwrap();
+        }
     }
 
     #[test]

@@ -1,6 +1,6 @@
 //! Album views: list cards with track tables, a grid of covers, and the album page.
 
-use rune::{Align, Cursor, El, Image, ScrollSpec, Shadow, SurfaceFit, Tx, col, el, icon, memo, row, text};
+use rune::{Align, Cursor, El, Image, ImageId, ScrollSpec, Shadow, SurfaceFit, Tx, col, el, icon, memo, row, text};
 
 use super::table;
 use super::*;
@@ -92,6 +92,13 @@ fn album_artist(a: &Album, color: rune::Color) -> El {
 pub(super) fn cover_image(s: &App, a: &Album) -> Option<Image> {
     let first = *a.tracks.first()?;
     s.covers.as_ref()?.get(&s.tracks()[first].path).filter(|i| i.error().is_none())
+}
+
+/// The covers `albums` show, for the versions of the memos that show them.
+pub(super) fn covers_shown(s: &App, albums: impl IntoIterator<Item = usize>) -> Vec<Option<ImageId>> {
+    let Some(covers) = &s.covers else { return Vec::new() };
+    let first = |a: usize| s.albums()[a].tracks.first().map(|&i| &s.tracks()[i].path);
+    albums.into_iter().map(|a| covers.shown(first(a)?)).collect()
 }
 
 /// A square cover, or a placeholder with a note while it loads or when there is none.
@@ -590,7 +597,7 @@ pub(super) fn album_strip(s: &App, key: &str, title: &str, albums: &[usize], art
             move |_: &App, n| format!("{keyed}{}", keys[n]).into(),
             move |s: &App, n| {
                 let o = albums[n];
-                let covers = s.covers.as_ref().map_or(0, |c| c.generation());
+                let covers = covers_shown(s, [o]);
                 memo(format!("{name}{o}"), (s.shown_version(), covers, artists, p.dark), || small_card(s, &name, o, artists, STRIP_CARD_W, &p))
             },
         )

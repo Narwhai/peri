@@ -2,7 +2,7 @@
 
 use rune::{Align, Cursor, Cx, El, GrowthSpec, Live, ScrollPos, ScrollSpec, Tx, col, el, icon, memo, row, text};
 
-use super::albums::{grid_row, grid_row_h, list_card, song_cover};
+use super::albums::{covers_shown, grid_row, grid_row_h, list_card, song_cover};
 use super::table;
 use super::*;
 use crate::app::{App, Row, SongMenuTarget, album_key, grid_key, header_key, row_key};
@@ -68,12 +68,12 @@ pub(super) fn list(s: &App, p: &Palette, cx: &mut Cx<App>) -> El {
             move |s: &App, n| match s.rows[n] {
                 Row::Album { album, section } => {
                     let current = s.current.filter(|c| s.albums()[album].tracks.contains(c));
-                    let covers = s.covers.as_ref().map_or(0, |c| c.generation());
+                    let covers = covers_shown(s, [album]);
                     memo(album_key(album, section), (s.list_version, current, s.playing, s.selected, covers, p.dark, s.selection_version), || list_card(s, album, section, &p))
                 }
                 Row::Grid { start, section } => {
                     let playing = s.current.filter(|c| s.grid_albums(start, section).iter().any(|&a| s.albums()[a].tracks.contains(c)));
-                    let covers = s.covers.as_ref().map_or(0, |c| c.generation());
+                    let covers = covers_shown(s, s.grid_albums(start, section).iter().copied());
                     memo(grid_key(start, section), (s.list_version, playing, s.playing, covers, width.to_bits(), s.card_size().to_bits(), p.dark, s.selection_version), || {
                         grid_row(s, start, section, width, &p)
                     })
@@ -91,7 +91,7 @@ pub(super) fn list(s: &App, p: &Palette, cx: &mut Cx<App>) -> El {
                     let view = s.views.active();
                     let fits = s.list_fits();
                     let columns = table::Columns { shown: &view.columns, widths: &view.widths, fits: &fits, pills: &[], covers: view.covers };
-                    let covers = if view.covers { s.covers.as_ref().map_or(0, |c| c.generation()) } else { 0 };
+                    let covers = covers_shown(s, s.album_of(track).filter(|_| view.covers));
                     memo(row_key(track, section), (s.list_version, number, selected, current, playing, p.dark, columns.version(), covers), || {
                         let cover = view.covers.then(|| song_cover(s, format!("cover{track}"), track, table::COVER_W, &p));
                         track_row(&s.tracks()[track], track, section, number, selected, current, playing, cover, columns, &s.search_words, &p)

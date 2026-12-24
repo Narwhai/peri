@@ -7,7 +7,7 @@ use std::rc::Rc;
 use rune::{Cursor, El, GrowthSpec, ScrollSpec, Tx, col, el, icon, memo, row, text};
 use rune_kit::{Kit, Menu, MenuItem, Placement, TextInput, popover, scrim};
 
-use super::albums::{album_strip, back_label, cover, cover_image, play_button, secondary_button, song_cover, tinted_button};
+use super::albums::{album_strip, back_label, cover, cover_image, covers_shown, play_button, secondary_button, song_cover, tinted_button};
 use super::table;
 use super::toolbar::{hint, segmented};
 use super::*;
@@ -702,8 +702,8 @@ fn song_table(s: &App, key: &str, rows: Vec<(usize, Vec<Option<table::Pill>>)>, 
                 let (i, ref roles) = rows[n];
                 let columns = table::Columns { shown: &s.views.page_columns, widths: &s.views.page_widths, fits: &fits, pills: &pills, covers: false };
                 let stripe = !n.is_multiple_of(2);
-                let covers = s.covers.as_ref().map_or(0, |c| c.generation());
-                let look = (s.selected == Some(i), s.current == Some(i), s.current == Some(i) && s.playing, stripe, p.dark, covers);
+                let covers = covers_shown(s, s.album_of(i));
+                let look = (s.selected == Some(i), s.current == Some(i), s.current == Some(i) && s.playing, stripe, p.dark, &covers);
                 memo(song_key(&name, i), (stamp, s.shown_version(), look, columns.version(), &slots), || {
                     song_line(s, &name, i, &list, roles.clone(), stripe, columns, &p)
                 })
