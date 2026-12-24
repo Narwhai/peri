@@ -66,6 +66,8 @@ mod lastfm_ui_tests;
 #[cfg(test)]
 mod scroll_ui_tests;
 #[cfg(test)]
+mod search_ui_tests;
+#[cfg(test)]
 mod settings_ui_tests;
 #[cfg(test)]
 mod tests;

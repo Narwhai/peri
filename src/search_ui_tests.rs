@@ -1,0 +1,119 @@
+//! The search page over a library that fills far more than the window.
+
+use rune::{Env, Runtime, TextEdit};
+
+use crate::app::{App, Output};
+use crate::library::Track;
+use crate::query::store::Store;
+use crate::view::view;
+
+const SONGS: usize = 600;
+
+/// One album of `SONGS` songs with "tide" in every title, and "low" in every second one's. The
+/// first has the longest by far, so results with it size their columns alike.
+fn runtime() -> Runtime<App> {
+    runtime_sized(980.0)
+}
+
+fn runtime_sized(width: f32) -> Runtime<App> {
+    let mut app = App::new(Output::Silent, Store::memory());
+    let tracks = (0..SONGS)
+        .map(|n| Track {
+            path: format!("/m/{n:03}.flac").into(),
+            title: match n {
+                0 => "Low tide, and everything the water left behind".into(),
+                n => format!("{} tide {n:03}", if n % 2 == 0 { "Low" } else { "High" }),
+            },
+            credit: Some("Somebody".into()),
+            album: Some("Almanac".into()),
+            number: Some(n as u32 + 1),
+            duration: Some(180.0),
+            ..Track::default()
+        })
+        .collect();
+    app.set_library(tracks, false);
+    let mut rt = Runtime::new(app, view, (width, 640.0), Env::new(true, 1.0));
+    rt.on_key = Some(crate::app::on_key);
+    rt.poll = Some(crate::app::poll);
+    rt.frame(0.0);
+    rt
+}
+
+fn settle(rt: &mut Runtime<App>) {
+    for _ in 0..30 {
+        rt.frame(1.0 / 60.0);
+    }
+}
+
+fn search(rt: &mut Runtime<App>, query: &str) {
+    let query = query.to_string();
+    rt.update(move |s, tx| {
+        s.search = TextEdit::new(&query);
+        s.searched(tx);
+    });
+    settle(rt);
+}
+
+/// The keys of the elements shown that start with `prefix`.
+fn keys(rt: &Runtime<App>, prefix: &str) -> Vec<String> {
+    rt.elements().into_iter().filter_map(|e| e.key).filter(|k| k.starts_with(prefix)).map(|k| k.to_string()).collect()
+}
+
+fn double_click(rt: &mut Runtime<App>, key: &str) {
+    let r = rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key)).unwrap_or_else(|| panic!("no row {key}")).rect;
+    let (x, y) = (r[0] + 6.0, r[1] + r[3] / 2.0);
+    for _ in 0..2 {
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(0.05);
+    }
+    settle(rt);
+}
+
+#[test]
+fn only_the_songs_near_the_screen_are_built_and_the_rest_come_as_it_scrolls() {
+    let mut rt = runtime();
+    search(&mut rt, "tide");
+    assert_eq!(rt.state.search_results().songs.len(), SONGS);
+    let (first, last) = ("search-songs-t0".to_string(), format!("search-songs-t{}", SONGS - 1));
+    let rows = keys(&rt, "search-songs-t");
+    assert!(rows.contains(&first) && !rows.contains(&last) && rows.len() < SONGS / 4, "{} rows built", rows.len());
+    // The page is as tall as if every row were there, and its end shows the last one.
+    rt.wheel(500.0, 400.0, -(SONGS as f32 * 40.0 + 1000.0));
+    settle(&mut rt);
+    let rows = keys(&rt, "search-songs-t");
+    assert!(rows.contains(&last) && !rows.contains(&first), "scrolled to the end");
+}
+
+#[test]
+fn a_song_kept_by_a_narrower_query_plays_the_new_results() {
+    let mut rt = runtime();
+    search(&mut rt, "tide");
+    // Selected already, so that clicking it doesn't build its row again.
+    rt.update(|s, _| s.selected = Some(0));
+    settle(&mut rt);
+    search(&mut rt, "low");
+    let songs = rt.state.search_results().songs.clone();
+    assert_eq!(songs.len(), SONGS / 2);
+    double_click(&mut rt, "search-songs-t0");
+    assert_eq!(rt.state.current, Some(0));
+    let queued: Vec<usize> = rt.state.queue.as_ref().expect("a queue").entries().iter().map(|e| e.track).collect();
+    assert_eq!(queued, songs, "the results shown, not the ones the row was first in");
+}
+
+#[test]
+fn the_columns_hold_still_as_wider_rows_scroll_into_view() {
+    // The widest row is far below the screen, in a window too narrow for it.
+    let mut rt = runtime_sized(720.0);
+    rt.update(|s, _| s.edit_track(300, |t| t.credit = Some("Somebody with a name far longer than anybody else's here".into())));
+    search(&mut rt, "tide");
+    let width = |rt: &Runtime<App>| rt.elements().into_iter().find(|e| e.key.as_deref() == Some("search-songs-header")).expect("the header").rect[2];
+    let before = width(&rt);
+    assert!(before > 720.0, "wider than its panel: {before}");
+    for _ in 0..12 {
+        rt.wheel(360.0, 400.0, -1000.0);
+        settle(&mut rt);
+        assert_eq!(width(&rt), before);
+    }
+    assert!(keys(&rt, "search-songs-t").contains(&"search-songs-t300".to_string()), "past the widest row");
+}

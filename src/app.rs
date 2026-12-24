@@ -368,6 +368,8 @@ pub struct App {
     /// What each table's columns need to show its rows whole, by table key, with a hash of
     /// what they were measured from. Views only have `&App`, so it sits behind a `RefCell`.
     column_fits: std::cell::RefCell<HashMap<String, (u64, Rc<Widths>)>>,
+    /// How wide each table's widest row is, kept as `column_fits` is.
+    content_widths: std::cell::RefCell<HashMap<String, (u64, f32)>>,
     /// The open right-click menu on a table header.
     pub column_menu: Option<ColumnMenu>,
     /// Index into `tracks` of the highlighted row.
@@ -582,6 +584,7 @@ impl App {
             view_matches: None,
             laid_out_widths: Default::default(),
             column_fits: Default::default(),
+            content_widths: Default::default(),
             column_menu: None,
             selected: None,
             current: None,
@@ -1066,6 +1069,11 @@ impl App {
         &self.albums
     }
 
+    /// Changes with anything a song's row or an album's card shows of the library, for memos.
+    pub fn shown_version(&self) -> (u64, u64) {
+        (self.data_version, self.list_version)
+    }
+
     /// The artist relations.
     pub fn relations(&self) -> &crate::relations::Relations {
         &self.relations
@@ -1164,6 +1172,23 @@ impl App {
         let fits = Rc::new(crate::view::column_fits(self, &rows(), shown));
         self.column_fits.borrow_mut().insert(table.to_string(), (key, fits.clone()));
         fits
+    }
+
+    /// How wide the widest row of the table keyed `table` is: measured once for each `stamp` of
+    /// its rows and columns.
+    pub fn content_width(&self, table: &str, stamp: impl std::hash::Hash, measure: impl FnOnce() -> f32) -> f32 {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        (stamp, self.data_version).hash(&mut h);
+        let key = h.finish();
+        if let Some((kept, width)) = self.content_widths.borrow().get(table)
+            && *kept == key
+        {
+            return *width;
+        }
+        let width = measure();
+        self.content_widths.borrow_mut().insert(table.to_string(), (key, width));
+        width
     }
 
     /// What the shown page's song table needs for each column, when one table holds its songs:

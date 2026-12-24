@@ -1,7 +1,10 @@
 //! The artist page: their releases or their songs (a tab), the songs they appear on, the songs
 //! that credit them, and related artists. The search page shows the same sections for the artist it finds.
 
-use rune::{Cursor, El, ScrollSpec, Tx, col, el, icon, row, text};
+use std::hash::{Hash, Hasher};
+use std::rc::Rc;
+
+use rune::{Cursor, El, GrowthSpec, ScrollSpec, Tx, col, el, icon, memo, row, text};
 use rune_kit::{Kit, Menu, MenuItem, Placement, TextInput, popover, scrim};
 
 use super::albums::{album_strip, back_label, cover, cover_image, play_button, secondary_button, song_cover, tinted_button};
@@ -631,15 +634,50 @@ fn role_pill(t: &Track, role: Role, names: &[String], p: &Palette) -> table::Pil
 }
 
 /// `rows` are the songs with what fills their Roles slots; `list` is what double-click plays.
+/// Only the rows near the screen are built: a search can list a good part of the library.
 fn song_table(s: &App, key: &str, rows: Vec<(usize, Vec<Option<table::Pill>>)>, pills: &[f32], list: &[usize], p: &Palette) -> El {
     let listed: Vec<usize> = rows.iter().map(|(i, _)| *i).collect();
     let fits = s.column_fits(key, &listed, &s.views.page_columns);
     let columns = table::Columns { shown: &s.views.page_columns, widths: &s.views.page_widths, fits: &fits, pills, covers: false };
-    let mut body = col().child(table::header(s, &format!("{key}-header"), "", columns, 8.0, p));
-    for (n, (i, pills)) in rows.into_iter().enumerate() {
-        body = body.child(song_line(s, key, i, list, pills, !n.is_multiple_of(2), columns, p));
+    let header = table::header(s, &format!("{key}-header"), "", columns, 8.0, p);
+    // Kept rows play `list` and show `rows`' pills, so either changing builds them again.
+    let mut stamp = std::collections::hash_map::DefaultHasher::new();
+    list.hash(&mut stamp);
+    for (i, pills) in &rows {
+        (i, pills.iter().map(|pill| pill.as_ref().map(|pill| &pill.label)).collect::<Vec<_>>()).hash(&mut stamp);
     }
-    table::scrolling(format!("{key}-table"), columns, 8.0, body, p)
+    let stamp = stamp.finish();
+    let slots: Vec<u32> = pills.iter().map(|w| w.to_bits()).collect();
+    let width = s.content_width(key, (stamp, columns.version(), &slots), || table::content_width(s, &listed, columns, 8.0));
+    let count = rows.len();
+    let (rows, p) = (Rc::new(rows), *p);
+    let (list, pills): (Rc<[usize]>, Rc<[f32]>) = (list.into(), pills.into());
+    let (name, keyed, keys, fits) = (key.to_string(), key.to_string(), rows.clone(), fits.clone());
+    let lines = col()
+        .key(format!("{key}-rows"))
+        .w_full()
+        .min_w(width)
+        // Results replace each other: nothing scrolls to keep a row they share in place.
+        .no_scroll_anchor()
+        // Rows change places at once, as the rest of the page does.
+        .growth(GrowthSpec { spring: Spring::NONE, ..GrowthSpec::default() })
+        .virtual_rows(
+            count,
+            SONG_ROW_H,
+            move |_: &App, n| song_key(&keyed, keys[n].0).into(),
+            move |s: &App, n| {
+                let (i, ref roles) = rows[n];
+                let columns = table::Columns { shown: &s.views.page_columns, widths: &s.views.page_widths, fits: &fits, pills: &pills, covers: false };
+                let stripe = !n.is_multiple_of(2);
+                let covers = s.covers.as_ref().map_or(0, |c| c.generation());
+                let look = (s.selected == Some(i), s.current == Some(i), s.current == Some(i) && s.playing, stripe, p.dark, covers);
+                memo(song_key(&name, i), (stamp, s.shown_version(), look, columns.version(), &slots), || {
+                    song_line(s, &name, i, &list, roles.clone(), stripe, columns, &p)
+                })
+            },
+        )
+        .virtual_rows_version((stamp, s.shown_version()));
+    table::scrolling(format!("{key}-table"), columns, 8.0, col().child(header).child(lines), &p)
 }
 
 /// A section heading with its count, which opens and closes the section; the caller adds
@@ -663,17 +701,22 @@ fn section_toggle(key: &str, title: &str, count: usize, open: bool, p: &Palette)
         .child(text(format!("{count}")).key("count").font(NUM).color(p.tx3))
 }
 
+/// The key of song `i`'s row in the table keyed `key`.
+fn song_key(key: &str, i: usize) -> String {
+    format!("{key}-t{i}")
+}
+
 #[allow(clippy::too_many_arguments)]
-fn song_line(s: &App, key: &str, i: usize, list: &[usize], pills: Vec<Option<table::Pill>>, stripe: bool, columns: table::Columns, p: &Palette) -> El {
+fn song_line(s: &App, key: &str, i: usize, list: &Rc<[usize]>, pills: Vec<Option<table::Pill>>, stripe: bool, columns: table::Columns, p: &Palette) -> El {
     let t = &s.tracks()[i];
     let current = s.current == Some(i);
     let lead = song_cover(s, format!("{key}-cover{i}"), i, COVER_W, p);
-    let list = list.to_vec();
+    let list = list.clone();
     let look = table::RowLook { lead, cover: None, selected: s.selected == Some(i), current, stripe, height: SONG_ROW_H, px: 8.0, pills };
     table::song_row(t, i, columns, look, &[], p)
-        .key(format!("{key}-t{i}"))
+        .key(song_key(key, i))
         .label(format!("{} by {}", t.title, t.artist().unwrap_or_else(|| "unknown artist".into())))
         .on_press(move |s: &mut App| s.selected = Some(i))
-        .on_double_press(move |s: &mut App, tx: &mut Tx| s.play_list(list.clone(), i, tx))
+        .on_double_press(move |s: &mut App, tx: &mut Tx| s.play_list(list.to_vec(), i, tx))
         .on_secondary_press(move |s: &mut App, at, _tx| s.song_menu = Some((SongMenuTarget::Track(i), at)))
 }

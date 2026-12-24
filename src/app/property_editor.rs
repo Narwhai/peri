@@ -297,6 +297,7 @@ impl App {
 
     pub(super) fn properties_changed(&mut self) {
         self.column_fits.get_mut().clear();
+        self.content_widths.get_mut().clear();
         self.refilter();
     }
 

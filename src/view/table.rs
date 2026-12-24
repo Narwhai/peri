@@ -128,10 +128,13 @@ pub fn fits(s: &App, rows: &[usize], shown: &[Property]) -> Widths {
     std::iter::once(Property::Title).chain(shown.iter().copied()).map(|c| (c, fit(s, rows, c))).collect()
 }
 
+/// The songs a long list is measured by: all of them, or an even sample.
+fn sampled<'a>(s: &'a App, rows: &'a [usize]) -> impl Iterator<Item = &'a Track> {
+    rows.iter().step_by(rows.len().div_ceil(FIT_ROWS).max(1)).filter_map(|&i| s.tracks().get(i))
+}
+
 fn fit(s: &App, rows: &[usize], c: Property) -> f32 {
-    // A long list stands for itself by an even sample.
-    let step = rows.len().div_ceil(FIT_ROWS).max(1);
-    let mut texts: Vec<String> = rows.iter().step_by(step).filter_map(|&i| s.tracks().get(i)).map(|t| shown_text(t, c)).filter(|s| !s.is_empty()).collect();
+    let mut texts: Vec<String> = sampled(s, rows).map(|t| shown_text(t, c)).filter(|s| !s.is_empty()).collect();
     if texts.len() > FIT_SAMPLE {
         texts.select_nth_unstable_by_key(FIT_SAMPLE - 1, |s| Reverse(s.chars().count()));
         texts.truncate(FIT_SAMPLE);
@@ -189,6 +192,31 @@ pub fn min_width(columns: Columns, px: f32) -> f32 {
 /// The Roles column's width: its slots side by side.
 fn pills_width(slots: &[f32]) -> f32 {
     slots.iter().sum::<f32>() + PILL_GAP * slots.len().saturating_sub(1) as f32
+}
+
+/// The width the widest of `rows` takes, which is the table's where its panel is narrower. A
+/// table that builds only some of its rows is given it, or it would change width, and shift its
+/// columns, as wider rows scroll in and out.
+pub fn content_width(s: &App, rows: &[usize], columns: Columns, px: f32) -> f32 {
+    let growing: Vec<Property> = columns.all().filter(|c| grows(*c) && !columns.widths.contains_key(c)).collect();
+    // As with columns, the rows with the most text stand for the rest.
+    let mut texts: Vec<Vec<String>> = sampled(s, rows).map(|t| growing.iter().map(|&c| shown_text(t, c)).collect()).collect();
+    if texts.len() > FIT_SAMPLE {
+        texts.select_nth_unstable_by_key(FIT_SAMPLE - 1, |row| Reverse(row.iter().map(|s| s.chars().count()).sum::<usize>()));
+        texts.truncate(FIT_SAMPLE);
+    }
+    // What a row takes over its columns' floors.
+    let over = |row: &Vec<String>| {
+        growing
+            .iter()
+            .zip(row)
+            .map(|(&c, text)| {
+                let most = if c == Property::Title { cap(c).max(columns.fit(c)) } else { columns.fit(c) };
+                (rune::text::measure(text, &[], cell_style(c), None).0.min(most) - columns.floor(c)).max(0.0)
+            })
+            .sum::<f32>()
+    };
+    min_width(columns, px) + texts.iter().map(over).fold(0.0, f32::max)
 }
 
 fn numeric(p: Property) -> bool {
