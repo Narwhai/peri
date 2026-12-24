@@ -13,7 +13,7 @@ use crate::palette::Palette;
 use crate::queue::{QueueReplace, Repeat};
 
 /// The panel's width, in points.
-const PANEL_W: f32 = 360.0;
+pub(super) const PANEL_W: f32 = 360.0;
 /// The fixed slots of a row's right side: the Added marker, the duration and the remove button.
 const ADDED_W: f32 = 52.0;
 const DURATION_W: f32 = 46.0;

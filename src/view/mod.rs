@@ -36,6 +36,7 @@ use crate::palette::Palette;
 #[cfg(test)]
 pub use albums::columns_for;
 pub use albums::grid_columns;
+pub use artists::pill_lines;
 pub use table::fits as column_fits;
 
 const ROW_H: f32 = 44.0;
@@ -130,7 +131,7 @@ fn page_row(s: &App, p: &Palette, cx: &mut Cx<App>, kit: &Kit, zoom: f32, layer:
         (None, Some(name), _, _) => artists::artist_page(s, name, p, kit, layer),
         (None, None, Some(name), _) => labels::label_page(s, name, p),
         (None, None, None, Some(names)) => collab::collab_page(s, names, p),
-        (None, None, None, None) if s.page == crate::app::Page::Search => search::search_page(s, p),
+        (None, None, None, None) if s.page == crate::app::Page::Search => search::search_page(s, p, cx),
         (None, None, None, None) if s.page == crate::app::Page::Settings => settings::settings_page(s, p, kit),
         (None, None, None, None) if s.page == crate::app::Page::Graph => graph::graph_page(s, p, kit, zoom, layer),
         (None, None, None, None) if s.page == crate::app::Page::Home => home::home_page(s, p),

@@ -82,6 +82,9 @@ impl<K: PartialEq, V> Memo<K, V> {
 pub struct Pages {
     /// Keyed by the trimmed, lowercase query.
     pub search: Memo<(String, u64), SearchResults>,
+    /// The lines the search page's other artists wrap onto: keyed like `search`, with the bits of
+    /// the width they wrap at.
+    pub search_artists: Memo<(String, u64, u32), Vec<std::ops::Range<usize>>>,
     /// Keyed by the artist's name and whether their aliases are in.
     pub artist: Memo<(String, bool, u64), ArtistModel>,
     pub collab: Memo<(Vec<String>, u64), CollabPage>,

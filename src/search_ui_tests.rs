@@ -144,6 +144,40 @@ fn an_album_strip_builds_the_cards_near_the_screen_and_the_rest_come_as_it_scrol
 }
 
 #[test]
+fn other_artists_wrap_as_a_block_of_names_would_with_only_the_lines_near_the_screen_built() {
+    let mut rt = runtime();
+    let tracks = (0..900)
+        .map(|n| Track { path: format!("/a/{n}.flac").into(), title: "Song".into(), credit: Some(format!("Tide {}", "o".repeat(n * 7 % 23 + 1) + &n.to_string())), ..Track::default() })
+        .collect();
+    rt.update(|s, _| s.set_library(tracks, false));
+    search(&mut rt, "tide");
+    let names = rt.state.search_results().artists.clone();
+    assert_eq!(names.len(), 899);
+    for width in [980.0, 731.0, 1313.0] {
+        rt.set_viewport((width, 640.0), 1.0);
+        settle(&mut rt);
+        let rect = |rt: &Runtime<App>, key: &str| rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key)).map(|e| e.rect);
+        let block = rect(&rt, "search-artist-lines").expect("the names");
+        assert_eq!(block[2], width - 2.0 * (28.0 + 16.0), "the width they're wrapped at");
+        let right = block[0] + block[2];
+        // Each name follows the last on its line while it fits, else starts the next one.
+        let mut built = 0;
+        for pair in names.windows(2) {
+            let (Some(a), Some(b)) = (rect(&rt, &format!("artist-pill-{}", pair[0])), rect(&rt, &format!("artist-pill-{}", pair[1]))) else { continue };
+            built += 1;
+            assert!(a[0] + a[2] <= right + 0.5, "{} sticks out", pair[0]);
+            if b[1] == a[1] {
+                assert!((b[0] - (a[0] + a[2] + 8.0)).abs() < 0.5);
+            } else {
+                assert_eq!((b[0], b[1] - a[1]), (block[0], 38.0));
+                assert!(a[0] + a[2] + 8.0 + b[2] > right - 0.5, "{} fits on the line before", pair[1]);
+            }
+        }
+        assert!((20..700).contains(&built), "{built} names built");
+    }
+}
+
+#[test]
 fn broader_results_show_from_their_start() {
     let mut rt = runtime();
     // "tide 9" finds every tenth of the albums, songs and artists "tide" does.

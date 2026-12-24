@@ -976,6 +976,13 @@ impl App {
         self.pages.search.get((query.clone(), self.data_version), || crate::search::search(&query, &self.tracks, &self.albums, &self.relations))
     }
 
+    /// The search page's other artists by the line they're on, wrapped at `width`: worked out
+    /// once per library version, query and width.
+    pub fn search_artist_lines(&self, width: f32) -> Rc<Vec<std::ops::Range<usize>>> {
+        let query = self.search.text.trim().to_lowercase();
+        self.pages.search_artists.get((query, self.data_version, width.to_bits()), || crate::view::pill_lines(&self.search_results().artists, width))
+    }
+
     /// The artist page for `name` and the artists involved with them, built once per library version.
     pub fn artist_model(&self, name: &str, with_aliases: bool) -> Rc<ArtistModel> {
         let key = (name.to_string(), with_aliases, self.data_version);

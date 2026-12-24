@@ -84,9 +84,12 @@ pub(super) fn sections(s: &App, info: &ArtistPage, others: &[(Relation, ArtistPa
     out
 }
 
+/// The side padding of [`boxed`] sections.
+pub(super) const BOX_PX: f32 = 16.0;
+
 /// Wraps a section in the bordered box the Credits and Releases panels use.
 pub(super) fn boxed(section: El, p: &Palette) -> El {
-    section.border(1.0, p.ui).radius(TAB_RADIUS).px(16.0).py(10.0)
+    section.border(1.0, p.ui).radius(TAB_RADIUS).px(BOX_PX).py(10.0)
 }
 
 /// The Releases / Songs folder tabs over a bordered panel holding the active tab's content: the
@@ -238,6 +241,36 @@ pub(super) fn head(s: &App, info: &ArtistPage, others: &[(Relation, ArtistPage)]
     }
     details = details.child(el().h(10.0)).child(buttons);
     row().gap(28.0).center_y().child(art).child(details)
+}
+
+/// An artist's name as a pill, and the gap between pills and their lines.
+pub(super) const PILL_H: f32 = 30.0;
+const PILL_PX: f32 = 12.0;
+pub(super) const PILL_GAP: f32 = 8.0;
+
+/// The names on each line of [`artist_pill`]s wrapped at `width`, as `flex_wrap` breaks them.
+pub fn pill_lines(names: &[String], width: f32) -> Vec<Range<usize>> {
+    wrap(names.iter().map(|n| rune::text::measure(n, &[], TITLE, None).0 + 2.0 * PILL_PX), PILL_GAP, width)
+}
+
+/// Breaks items `widths` wide, `gap` apart, into lines no wider than `max`; an item wider than
+/// that has a line to itself.
+fn wrap(widths: impl Iterator<Item = f32>, gap: f32, max: f32) -> Vec<Range<usize>> {
+    let mut lines: Vec<Range<usize>> = Vec::new();
+    let mut used = 0.0;
+    for (n, w) in widths.enumerate() {
+        match lines.last_mut() {
+            Some(line) if used + gap + w <= max => {
+                line.end = n + 1;
+                used += gap + w;
+            }
+            _ => {
+                lines.push(n..n + 1);
+                used = w;
+            }
+        }
+    }
+    lines
 }
 
 const PICTURE_PX: f32 = 160.0;
@@ -395,7 +428,7 @@ fn related(s: &App, info: &ArtistPage, p: &Palette) -> El {
 
 /// An artist's name as a pill, keyed `artist-pill-{name}`, opening their page when `linked`.
 pub(super) fn artist_pill(name: &str, linked: bool, p: &Palette) -> El {
-    let pill = row().key(format!("artist-pill-{name}")).h(30.0).px(12.0).radius(15.0).center_y().fill(p.ui.alpha(0.5)).label(name.to_string());
+    let pill = row().key(format!("artist-pill-{name}")).h(PILL_H).px(PILL_PX).radius(PILL_H / 2.0).center_y().fill(p.ui.alpha(0.5)).label(name.to_string());
     if !linked {
         return pill.child(text(name.to_string()).font(TITLE).color(p.tx3));
     }
@@ -719,4 +752,18 @@ fn song_line(s: &App, key: &str, i: usize, list: &Rc<[usize]>, pills: Vec<Option
         .on_press(move |s: &mut App| s.selected = Some(i))
         .on_double_press(move |s: &mut App, tx: &mut Tx| s.play_list(list.to_vec(), i, tx))
         .on_secondary_press(move |s: &mut App, at, _tx| s.song_menu = Some((SongMenuTarget::Track(i), at)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::wrap;
+
+    #[test]
+    fn items_wrap_onto_lines_no_wider_than_the_block() {
+        let lines = |widths: &[f32]| wrap(widths.iter().copied(), 10.0, 100.0);
+        assert_eq!(lines(&[45.0, 45.0, 10.0]), [0..2, 2..3], "two and their gap fit exactly");
+        assert_eq!(lines(&[45.0, 46.0]), [0..1, 1..2]);
+        assert_eq!(lines(&[20.0, 300.0, 20.0]), [0..1, 1..2, 2..3], "too wide for any line");
+        assert!(lines(&[]).is_empty());
+    }
 }
