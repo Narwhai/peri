@@ -28,8 +28,8 @@ struct Job {
     path: PathBuf,
 }
 
-/// A worker's answer: the song, and its shrunk cover as (width, height, RGBA) if it has one.
-type Done = (PathBuf, Option<(u32, u32, Vec<u8>)>);
+/// A worker's answer: the song, and its shrunk cover if it has one.
+type Done = (PathBuf, Option<Image>);
 
 /// Covers keyed by the song they're read from (an album's first song). Views ask for covers
 /// as they build cards, so the cache is behind a `RefCell`.
@@ -37,7 +37,9 @@ pub struct Covers {
     inner: RefCell<Inner<PathBuf>>,
     jobs: Option<Sender<Job>>,
     done: Option<Receiver<Done>>,
-    images: ImageCache,
+    /// Shared with the workers: it hashes every pixel of an image it's given, over a millisecond a
+    /// cover, which would drop frames when a batch arrives while scrolling.
+    images: Arc<ImageCache>,
 }
 
 /// Decoded images by key, evicted least recently used first. Artist pictures share it.
@@ -55,27 +57,29 @@ impl Covers {
         let (jobs, rx) = channel::<Job>();
         let (done_tx, done) = channel();
         let rx = Arc::new(Mutex::new(rx));
+        let images = Arc::new(ImageCache::new(waker.clone()));
         for n in 0..WORKERS {
-            let (rx, done_tx, waker) = (rx.clone(), done_tx.clone(), waker.clone());
+            let (rx, done_tx, waker, images) = (rx.clone(), done_tx.clone(), waker.clone(), images.clone());
             std::thread::Builder::new()
                 .name(format!("covers-{n}"))
                 .spawn(move || loop {
                     let Ok(job) = rx.lock().unwrap_or_else(|e| e.into_inner()).recv() else { return };
                     let thumb = crate::library::read_cover(&job.path).and_then(|bytes| shrink(&bytes, THUMB_PX));
-                    if done_tx.send((job.path, thumb)).is_err() {
+                    let image = thumb.map(|(w, h, rgba)| images.rgba(w, h, rgba));
+                    if done_tx.send((job.path, image)).is_err() {
                         return;
                     }
                     waker();
                 })
                 .expect("spawn a cover worker");
         }
-        Covers { inner: RefCell::new(Inner::new(CAPACITY)), jobs: Some(jobs), done: Some(done), images: ImageCache::new(waker) }
+        Covers { inner: RefCell::new(Inner::new(CAPACITY)), jobs: Some(jobs), done: Some(done), images }
     }
 
     /// Reads and shrinks covers on the calling thread, for headless runs and tests, whose
     /// frames run on a virtual clock and must show what a settled window shows.
     pub fn synchronous(waker: Waker) -> Covers {
-        Covers { inner: RefCell::new(Inner::new(CAPACITY)), jobs: None, done: None, images: ImageCache::new(waker) }
+        Covers { inner: RefCell::new(Inner::new(CAPACITY)), jobs: None, done: None, images: Arc::new(ImageCache::new(waker)) }
     }
 
     /// The cover for `song`, asking for it when it isn't known yet. `None` while it loads or
@@ -111,16 +115,7 @@ impl Covers {
     /// Takes finished covers; true when any arrived.
     pub fn drain(&self) -> bool {
         let Some(done) = &self.done else { return false };
-        let arrived: Vec<(PathBuf, Slot)> = done
-            .try_iter()
-            .map(|(path, thumb)| {
-                let slot = match thumb {
-                    Some((w, h, rgba)) => Slot::Ready(self.images.rgba(w, h, rgba)),
-                    None => Slot::Missing,
-                };
-                (path, slot)
-            })
-            .collect();
+        let arrived: Vec<(PathBuf, Slot)> = done.try_iter().map(|(path, image)| (path, image.map_or(Slot::Missing, Slot::Ready))).collect();
         let any = !arrived.is_empty();
         if any {
             // One generation for the batch, so covers in view stay protected for all of it.
@@ -252,6 +247,41 @@ mod tests {
         let mut out = std::io::Cursor::new(Vec::new());
         img.write_to(&mut out, image::ImageFormat::Png).unwrap();
         out.into_inner()
+    }
+
+    /// A song's path in a folder of its own, beside `cover` as its `cover.png`.
+    fn song_beside(name: &str, cover: Option<&[u8]>) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("peri-covers-{name}-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        if let Some(bytes) = cover {
+            std::fs::write(dir.join("cover.png"), bytes).unwrap();
+        }
+        dir.join("song.flac")
+    }
+
+    /// Asks for `song` and drains until the workers have answered for it.
+    fn load(covers: &Covers, song: &PathBuf) -> Option<Image> {
+        assert!(covers.get(song).is_none(), "not known yet");
+        for _ in 0..1000 {
+            if covers.drain() {
+                return covers.get(song);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        panic!("no answer for {}", song.display());
+    }
+
+    #[test]
+    fn workers_deliver_shrunk_covers_and_say_when_there_is_none() {
+        let covers = Covers::new(Arc::new(|| {}));
+        let (with, without) = (song_beside("with", Some(&png(960, 960))), song_beside("without", None));
+        let image = load(&covers, &with).expect("the folder's cover");
+        image.wait().unwrap();
+        assert_eq!(image.pixels().size(), (480, 480));
+        assert!(load(&covers, &without).is_none());
+        for song in [with, without] {
+            std::fs::remove_dir_all(song.parent().unwrap()).unwrap();
+        }
     }
 
     #[test]
