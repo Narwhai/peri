@@ -1,6 +1,7 @@
 //! Finding audio files under folders, reading their tags, and reading cover art.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 
 use lofty::config::ParseOptions;
@@ -147,8 +148,13 @@ pub enum ScanMsg {
     Done { tracks: Vec<Track>, errors: Vec<String> },
 }
 
-/// Scans `roots` (folders, searched recursively, or audio files) on a worker thread. The worker
-/// calls `wake` after each message and stops early once the receiver is dropped.
+/// Most threads reading tags at once. They mostly wait for the disk, which serves several reads
+/// at a time: 16 read a library that isn't in memory about five times as fast as one.
+const MAX_READERS: usize = 16;
+
+/// Scans `roots` (folders, searched recursively, or audio files) on a worker thread, which reads
+/// the files' tags on several more. It calls `wake` after each message and stops early once the
+/// receiver is dropped.
 pub fn scan(roots: Vec<PathBuf>, wake: impl Fn() + Send + 'static) -> Receiver<ScanMsg> {
     let (tx, rx) = channel();
     std::thread::Builder::new()
@@ -159,18 +165,46 @@ pub fn scan(roots: Vec<PathBuf>, wake: impl Fn() + Send + 'static) -> Receiver<S
             for root in &roots {
                 collect(root, &mut files, &mut errors);
             }
-            let mut tracks = Vec::with_capacity(files.len());
-            for (i, path) in files.into_iter().enumerate() {
-                tracks.push(read_track(path));
-                if i % 50 == 49 && !send(&tx, ScanMsg::Progress(i + 1), &wake) {
-                    return;
-                }
-            }
+            let progress = |read: usize| !read.is_multiple_of(50) || send(&tx, ScanMsg::Progress(read), &wake);
+            let Some(mut tracks) = read_tracks(&files, progress) else { return };
             sort(&mut tracks);
             send(&tx, ScanMsg::Done { tracks, errors }, &wake);
         })
         .expect("spawn the library scan thread");
     rx
+}
+
+/// Reads `files` on several threads, keeping their order. `progress` hears how many are read
+/// after each one; once it returns false the reading stops and there's no result.
+fn read_tracks(files: &[PathBuf], mut progress: impl FnMut(usize) -> bool) -> Option<Vec<Track>> {
+    let readers = std::thread::available_parallelism().map_or(1, |n| n.get()).min(MAX_READERS).min(files.len());
+    let next = AtomicUsize::new(0);
+    let (tx, rx) = channel();
+    let mut tracks: Vec<Option<Track>> = vec![None; files.len()];
+    std::thread::scope(|scope| {
+        for _ in 0..readers {
+            let (tx, next) = (tx.clone(), &next);
+            scope.spawn(move || {
+                loop {
+                    let i = next.fetch_add(1, Ordering::Relaxed);
+                    let Some(path) = files.get(i) else { return };
+                    // The receiver goes away when the scan is no longer wanted.
+                    if tx.send((i, read_track(path.clone()))).is_err() {
+                        return;
+                    }
+                }
+            });
+        }
+        drop(tx);
+        for (n, (i, track)) in rx.into_iter().enumerate() {
+            tracks[i] = Some(track);
+            if !progress(n + 1) {
+                return false;
+            }
+        }
+        true
+    })
+    .then(|| tracks.into_iter().flatten().collect())
 }
 
 fn send(tx: &Sender<ScanMsg>, msg: ScanMsg, wake: &impl Fn()) -> bool {
@@ -441,5 +475,30 @@ mod tests {
         titles.sort();
         assert_eq!(titles, ["01 Intro", "loose"]);
         std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn tags_read_in_parallel_keep_the_files_order_and_count_every_file() {
+        let files: Vec<PathBuf> = (0..300).map(|n| PathBuf::from(format!("/nonexistent/{n}.flac"))).collect();
+        let mut counts = Vec::new();
+        let tracks = read_tracks(&files, |n| {
+            counts.push(n);
+            true
+        });
+        let paths: Vec<PathBuf> = tracks.expect("the reading finished").into_iter().map(|t| t.path).collect();
+        assert_eq!(paths, files);
+        assert_eq!(counts, (1..=300).collect::<Vec<_>>());
+        assert_eq!(read_tracks(&[], |_| true), Some(Vec::new()));
+    }
+
+    #[test]
+    fn reading_tags_stops_when_progress_says_so() {
+        let files: Vec<PathBuf> = (0..300).map(|n| PathBuf::from(format!("/nonexistent/{n}.flac"))).collect();
+        let mut heard = 0;
+        let tracks = read_tracks(&files, |n| {
+            heard = n;
+            n < 10
+        });
+        assert_eq!((tracks, heard), (None, 10));
     }
 }
