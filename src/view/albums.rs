@@ -1,6 +1,6 @@
 //! Album views: list cards with track tables, a grid of covers, and the album page.
 
-use rune::{Align, Cursor, El, Image, ScrollSpec, Shadow, SurfaceFit, Tx, col, el, icon, row, text};
+use rune::{Align, Cursor, El, Image, ScrollSpec, Shadow, SurfaceFit, Tx, col, el, icon, memo, row, text};
 
 use super::table;
 use super::*;
@@ -11,6 +11,7 @@ use crate::icons;
 use crate::library::Track;
 use crate::palette::Palette;
 use std::collections::HashSet;
+use std::rc::Rc;
 use crate::query::property::Property;
 use crate::query::view::Widths;
 
@@ -18,6 +19,8 @@ pub(super) const CARD_GAP: f32 = 18.0;
 /// Card height below the cover: title, meta and artist lines.
 const CARD_TEXT_H: f32 = 70.0;
 const CARD_PAD: f32 = 8.0;
+/// The cards in a strip scrolling sideways.
+const STRIP_CARD_W: f32 = 150.0;
 /// The room a card's text needs for "Album  •  2024  •  12 tracks".
 const CARD_COUNT_W: f32 = 140.0;
 const LIST_COVER: f32 = 132.0;
@@ -576,14 +579,32 @@ fn more_by(s: &App, a: usize, p: &Palette) -> Option<El> {
 /// With `artists`, each card names its artists too. `pills` go under the cards of the albums
 /// they name.
 pub(super) fn album_strip(s: &App, key: &str, title: &str, albums: &[usize], artists: bool, pills: &[(usize, Vec<table::Pill>)], p: &Palette) -> El {
-    let mut strip = row().gap(CARD_GAP).items_start();
-    for &o in albums {
-        let card = small_card(s, key, o, artists, 150.0, p);
-        strip = strip.child(match pills.iter().find(|(a, _)| *a == o) {
-            Some((_, list)) => card.child(row().key(format!("{key}-roles{o}")).w_full().gap(4.0).pt(2.0).flex_wrap().children(list.iter().cloned().map(table::pill_el))),
-            None => card,
-        });
-    }
+    let strip = row().key(format!("{key}-cards")).gap(CARD_GAP).items_start();
+    let strip = if pills.is_empty() {
+        // Only the cards near the screen are built: a search can list most of the library.
+        let (albums, name, keyed, keys, p): (Rc<[usize]>, _, _, _, Palette) = (albums.into(), key.to_string(), key.to_string(), Rc::<[usize]>::from(albums), *p);
+        // Results replace each other: the strip doesn't scroll to keep a card they share in place.
+        strip.no_scroll_anchor().virtual_cols(
+            albums.len(),
+            STRIP_CARD_W,
+            move |_: &App, n| format!("{keyed}{}", keys[n]).into(),
+            move |s: &App, n| {
+                let o = albums[n];
+                let covers = s.covers.as_ref().map_or(0, |c| c.generation());
+                memo(format!("{name}{o}"), (s.shown_version(), covers, artists, p.dark), || small_card(s, &name, o, artists, STRIP_CARD_W, &p))
+            },
+        )
+    } else {
+        // Cards with roles are as tall as their roles need, so the strip is as tall as the
+        // tallest: all of them are built, or it would change height as it scrolls.
+        albums.iter().fold(strip, |strip, &o| {
+            let card = small_card(s, key, o, artists, STRIP_CARD_W, p);
+            strip.child(match pills.iter().find(|(a, _)| *a == o) {
+                Some((_, list)) => card.child(row().key(format!("{key}-roles{o}")).w_full().gap(4.0).pt(2.0).flex_wrap().children(list.iter().cloned().map(table::pill_el))),
+                None => card,
+            })
+        })
+    };
     let section = if key == "more" { "more-by".to_string() } else { key.to_string() };
     col()
         .key(section)

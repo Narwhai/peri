@@ -117,3 +117,45 @@ fn the_columns_hold_still_as_wider_rows_scroll_into_view() {
     }
     assert!(keys(&rt, "search-songs-t").contains(&"search-songs-t300".to_string()), "past the widest row");
 }
+
+#[test]
+fn an_album_strip_builds_the_cards_near_the_screen_and_the_rest_come_as_it_scrolls() {
+    let mut rt = runtime();
+    // Every song on an album of its own.
+    let tracks = (0..200)
+        .map(|n| Track { path: format!("/a/{n}.flac").into(), title: "Song".into(), credit: Some("Somebody".into()), album: Some(format!("Tide {n:03}")), year: Some(2000), ..Track::default() })
+        .collect();
+    rt.update(|s, _| s.set_library(tracks, false));
+    search(&mut rt, "tide");
+    let shown = rt.state.search_results().albums.clone();
+    assert_eq!(shown.len(), 200);
+    let (first, last) = (format!("search-albums{}", shown[0]), format!("search-albums{}", shown[199]));
+    let cards = |rt: &Runtime<App>| rt.elements().into_iter().filter_map(|e| e.key).map(|k| k.to_string()).filter(|k| *k == first || *k == last).collect::<Vec<_>>();
+    assert_eq!(cards(&rt), std::slice::from_ref(&first));
+    let built = rt.elements().iter().filter(|e| e.key.as_deref().is_some_and(|k| k.starts_with("search-albums-cover"))).count();
+    assert!(built < 60, "{built} cards built");
+    let (x, y) = rt.find("search-albums-strip").expect("the strip");
+    for _ in 0..40 {
+        rt.wheel_xy(x, y, -1000.0, 0.0);
+        rt.frame(1.0 / 60.0);
+    }
+    settle(&mut rt);
+    assert_eq!(cards(&rt), std::slice::from_ref(&last), "scrolled to the end");
+}
+
+#[test]
+fn broader_results_show_from_their_start() {
+    let mut rt = runtime();
+    // "tide 9" finds every tenth of the albums, songs and artists "tide" does.
+    let tracks = (0..300)
+        .map(|n| Track { path: format!("/a/{n}.flac").into(), title: format!("Tide {}", 299 - n), credit: Some(format!("Tide {}", 299 - n)), album: Some(format!("Tide {}", 299 - n)), year: Some(1900 + n), ..Track::default() })
+        .collect();
+    rt.update(|s, _| s.set_library(tracks, false));
+    for query in ["tide 9", "tide", "9", "tide"] {
+        search(&mut rt, query);
+        let rect = |key: &str| rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key)).unwrap_or_else(|| panic!("no {key} for {query}")).rect;
+        let found = rt.state.search_results();
+        assert_eq!(rect(&format!("search-albums{}", found.albums[0]))[0], rect("search-albums-strip")[0], "the first album leads for {query}");
+        assert_eq!(rect("search-page-body")[1], rect("search-page")[1], "the page stays at its top for {query}");
+    }
+}
