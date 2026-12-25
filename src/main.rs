@@ -1,6 +1,7 @@
 //! A desktop music player built with Rune.
 //!
-//! `cargo run --release -- ~/Music` opens the window and scans the folders and files given.
+//! `cargo run --release -- ~/Music` opens the window and scans the folders given, for that run.
+//! Songs instead of folders open their album in the library, in the Peri that's running if one is.
 //! `-- --snap out.png --scene library` renders a demo library headless.
 
 mod activity;
@@ -505,6 +506,12 @@ fn main() {
         eprintln!("peri: app icon: {e}");
     }
     // `rune::run` is `App::new(spec).run()`; `App` alone takes the close hook.
+    // One Peri at a time: two would save over each other's queue, plays and views. Builds for
+    // development run beside the installed one.
+    let id = if cfg!(debug_assertions) { "io.github.narwhai.Peri.Devel" } else { "io.github.narwhai.Peri" };
+    if !rune::is_headless() && !rune::single_instance(id) {
+        return;
+    }
     rune::App::new(AppSpec {
         scenes: &[
             ("library", scene_library),
@@ -613,5 +620,6 @@ fn main() {
         ..AppSpec::new("Peri", (980.0, 640.0), init, view::view)
     })
     .on_close(app::on_close)
+    .on_open_args(|s, launch, tx| s.open_args(&launch, tx))
     .run();
 }

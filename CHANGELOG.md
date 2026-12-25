@@ -10,6 +10,8 @@ only version source; a release tag is that version exactly (`0.1.0`, no `v`).
 
 ### Added
 
+- Starting Peri with songs (`peri song.flac`) opens the album they're on, so other programs can.
+- One Peri runs at a time: starting it again brings its window forward.
 - **Leftovers**, a teal and magenta theme with light and dark palettes.
 - Album properties: new libraries start with two removable Lists, Tags and Mood. Add your own
   Text, List, Number, Date, Time, Date & time or Notes properties, all edited in place on the album page.
@@ -45,6 +47,7 @@ only version source; a release tag is that version exactly (`0.1.0`, no `v`).
 
 ### Fixed
 
+- Dropping a folder on the window keeps the queue as it was.
 - Playing music uses less than half the CPU it did: the playback position updates 5 times a second
   again, instead of up to once per screen refresh after a few key presses.
 - Scrolling albums stutters less while their covers load.

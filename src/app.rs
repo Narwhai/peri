@@ -10,7 +10,7 @@ use std::rc::Rc;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::Duration;
 
-use rune::{FileDialogOptions, Key, KeyEvent, Live, PointerPress, TextEdit, Tx, Waker};
+use rune::{FileDialogOptions, Key, KeyEvent, LaunchArgs, Live, PointerPress, TextEdit, Tx, Waker};
 use serde::{Deserialize, Serialize};
 
 use crate::album::{self, Album, AlbumId};
@@ -237,6 +237,13 @@ pub enum SongMenuTarget {
     Album(usize),
 }
 
+/// Songs to show the album of, or folders with them.
+struct Asked {
+    songs: Vec<PathBuf>,
+    /// They weren't in the library, and have been scanned in.
+    scanned: bool,
+}
+
 pub struct App {
     tracks: Vec<Track>,
     /// The library gathered into albums, in library order.
@@ -392,6 +399,8 @@ pub struct App {
     queue_scroll_due: bool,
     /// A list waiting on the user's answer, when the queue was edited and the policy is to ask.
     pub pending_play: Option<PendingPlay>,
+    /// The songs another program or a terminal asked to see.
+    asked: Option<Asked>,
     /// The queue saved at the last exit, restored once the library loads.
     queue_restore: Option<SavedQueue>,
     /// Until the first library load: nothing is saved, so the saved queue isn't lost first.
@@ -596,6 +605,7 @@ impl App {
             queue_scroll: Live::new([0.0, 0.0]),
             queue_scroll_due: false,
             pending_play: None,
+            asked: None,
             queue_restore,
             restore_pending: true,
             resume: false,
@@ -635,10 +645,60 @@ impl App {
     }
 
     /// `AppSpec::setup`: keep the waker for the scan thread and cover decoding, then scan the
-    /// folders or files named on the command line (for this run only), else the saved library.
+    /// folders named on the command line (for this run only), else the saved library. Songs named
+    /// there open their album instead.
     pub fn setup(&mut self, waker: Waker) {
         let args: Vec<PathBuf> = rune::extra_args().iter().map(PathBuf::from).collect();
-        self.setup_with(waker, args);
+        if !args.is_empty() && args.iter().all(|a| a.is_file()) {
+            self.setup_with(waker, Vec::new());
+            self.asked = Some(Asked { songs: args, scanned: false });
+        } else {
+            self.setup_with(waker, args);
+        }
+    }
+
+    /// `App::on_open_args`: another launch passes what it was started with to this one, which comes
+    /// forward. Its songs open their album; folders are scanned in first, for this run only.
+    pub fn open_args(&mut self, launch: &LaunchArgs, tx: &mut Tx) {
+        let from = launch.cwd().map(Path::to_path_buf).unwrap_or_default();
+        let songs: Vec<PathBuf> = launch.args().iter().map(|a| from.join(a)).filter(|p| p.exists()).collect();
+        tx.focus_window("main");
+        self.ask_for(songs, tx);
+    }
+
+    /// Shows the album of `songs` as soon as it can.
+    pub fn ask_for(&mut self, songs: Vec<PathBuf>, tx: &mut Tx) {
+        if !songs.is_empty() {
+            self.asked = Some(Asked { songs, scanned: false });
+            self.show_asked(tx);
+        }
+    }
+
+    /// Shows the album of the songs someone asked for, once the library is loaded. Ones that aren't
+    /// in it are scanned in, without saving where they are. True when the view changes.
+    fn show_asked(&mut self, tx: &mut Tx) -> bool {
+        if self.scan.is_some() {
+            return false;
+        }
+        let Some(asked) = self.asked.take() else { return false };
+        // The songs of a folder are all under it.
+        let found = asked.songs.iter().find_map(|asked| self.tracks.iter().position(|t| t.path.starts_with(asked)));
+        match found.and_then(|track| Some((track, self.album_of(track)?))) {
+            Some((track, album)) => {
+                self.show_album(album, tx);
+                self.selected = Some(track);
+                true
+            }
+            None if !asked.scanned => {
+                self.start_scan(asked.songs.clone(), true);
+                self.asked = Some(Asked { scanned: true, ..asked });
+                true
+            }
+            None => {
+                self.error = Some(format!("{} has no songs Peri can play", asked.songs[0].display()));
+                true
+            }
+        }
     }
 
     /// Sets up and scans `roots`, or the saved library when there are none.
@@ -825,7 +885,8 @@ impl App {
         let playing_path = self.current_track().map(|t| t.path.clone());
         let selected_path = self.selected.and_then(|i| self.tracks.get(i)).map(|t| t.path.clone());
         if append {
-            let mut all = std::mem::take(&mut self.tracks);
+            // A copy: the queue is found again by the tracks as they were.
+            let mut all = self.tracks.clone();
             let paths: HashSet<&Path> = tracks.iter().map(|t| t.path.as_path()).collect();
             all.retain(|t| !paths.contains(t.path.as_path()));
             all.append(&mut tracks);
@@ -2767,6 +2828,7 @@ pub fn on_close(s: &mut App, _tx: &mut Tx) {
 /// `AppSpec::poll`: take scan results, follow the playing track, and move on when it ends.
 pub fn poll(s: &mut App, now: f64, tx: &mut Tx) -> bool {
     let mut changed = s.drain_scan();
+    changed |= s.show_asked(tx);
     if std::mem::take(&mut s.queue_scroll_due) {
         s.scroll_queue(tx);
         changed = true;

@@ -50,7 +50,12 @@ Building needs Rust 1.95 or newer.
 ```sh
 cargo run --release                     # scan the saved library folders (see Settings)
 cargo run --release -- ~/Music          # scan these instead, for this run only
+cargo run --release -- song.flac        # open the album a song is on
 ```
+
+Only one Peri runs at a time. Starting it again brings its window forward, and passes on any songs or
+folders it was given. That's how [Veta](https://github.com/Narwhai/veta) opens an album here. Songs that
+aren't in the library are added for that run only.
 
 On Linux, building needs `libxkbcommon`, `wayland` and `alsa-lib` (PipeWire works through `pipewire-alsa`).
 

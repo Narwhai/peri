@@ -464,3 +464,49 @@ fn the_album_pages_play_button_plays_this_album_when_another_is_playing() {
     assert_eq!(rt.state.current.and_then(|i| rt.state.album_of(i)), Some(album(&rt, "Get Up")), "Play switches to this album");
     assert_eq!(play_label(&rt).as_deref(), Some("Pause"));
 }
+
+#[test]
+fn songs_another_program_asks_for_open_their_album() {
+    let mut rt = runtime();
+    let song = rt.state.tracks().iter().find(|t| t.title == "Hammers").unwrap().path.clone();
+    rt.update(|s, tx| s.ask_for(vec![song], tx));
+    settle(&mut rt);
+    let open = |rt: &Runtime<App>| rt.state.open_album().map(|a| rt.state.albums()[a].title.clone());
+    assert_eq!(open(&rt).as_deref(), Some("Spaces"));
+    let selected = rt.state.selected.map(|i| rt.state.tracks()[i].title.clone());
+    assert_eq!(selected.as_deref(), Some("Hammers"));
+
+    // One that isn't in the library is scanned in for this run, and stays out of what's saved.
+    let folder = std::env::temp_dir().join(format!("peri-asked-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let loose = folder.join("Loose.mp3");
+    std::fs::write(&loose, b"not much of a song").unwrap();
+    rt.update(|s, tx| {
+        let get_up = s.albums().iter().position(|a| a.title == "Get Up").unwrap();
+        s.play_album(get_up, None, tx);
+    });
+    let queued = queued_titles(&rt);
+    rt.update(|s, tx| {
+        s.set_waker(std::sync::Arc::new(|| {}));
+        s.ask_for(vec![loose], tx);
+    });
+    for _ in 0..400 {
+        rt.frame(1.0 / 60.0);
+        if open(&rt).as_deref() != Some("Spaces") {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert_eq!(open(&rt).as_deref(), Some(crate::album::UNKNOWN_ALBUM));
+    assert!(rt.state.library.is_empty() && rt.state.tracks().len() > 4, "added to what was there");
+    assert_eq!(queued_titles(&rt), queued, "and what's playing goes on as it was");
+
+    // Nothing to play there says so, once.
+    rt.update(|s, tx| s.ask_for(vec![folder.join("nothing")], tx));
+    for _ in 0..100 {
+        rt.frame(1.0 / 60.0);
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    assert!(rt.state.error.as_ref().is_some_and(|e| e.contains("nothing")));
+    std::fs::remove_dir_all(folder).unwrap();
+}
